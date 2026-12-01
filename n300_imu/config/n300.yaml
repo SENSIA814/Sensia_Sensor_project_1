@@ -1,0 +1,7 @@
+n300_driver:
+  ros__parameters:
+    device: /dev/serial/by-id/usb-1a86_USB_Single_Serial_5B0B030614-if00
+    baud: 921600
+    frame_id: n300_link_rfu
+    preview_hz: 50.0
+    queue_capacity: 2000

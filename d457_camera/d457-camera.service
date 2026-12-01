@@ -1,0 +1,19 @@
+[Unit]
+Description=D457 RGB depth infrared IMU ROS 2 camera on S600
+After=network.target
+
+[Service]
+Type=simple
+User=sunrise
+Group=sunrise
+WorkingDirectory=/home/sunrise/d457_driver
+Environment=HOME=/home/sunrise
+Environment=ROS_DOMAIN_ID=99
+ExecStart=/bin/bash /home/sunrise/d457_driver/d457_camera/run_camera.sh
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGINT
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,14 @@
+mid360_driver:
+  ros__parameters:
+    lidar_ip: "192.168.1.132"
+    host_ip: "192.168.1.50"
+    frame_id: "mid360_link"
+    imu_frame_id: "mid360_imu"
+    publish_hz: 10.0
+    timestamp_mode: "host_aligned"
+    drop_zero_points: true
+    # Confirmed with MID360 firmware 13.18.2.40.
+    # Zero CRC points are explicitly counted and diagnostics reports WARN.
+    allow_zero_point_crc: true
+    configure_lidar: true
+    queue_capacity: 512

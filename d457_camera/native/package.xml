@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>s600_preview_native</name><version>1.0.0</version>
+  <description>Subscription-only bounded preview component for S600 sensor services</description>
+  <maintainer email="maintainer@example.invalid">S600 project</maintainer>
+  <license>Proprietary</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>rclcpp</depend><depend>rclcpp_components</depend><depend>sensor_msgs</depend>
+  <depend>nlohmann_json</depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

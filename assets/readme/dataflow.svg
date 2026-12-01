@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="530" viewBox="0 0 1200 530" role="img" aria-labelledby="title desc" lang="zh-CN">
+  <title id="title">S600 传感器工作台 · 数据流</title>
+  <desc id="desc">两台 D457、一台 D430 和两台腕部 RGB 相机，加上 N300 PRO 惯导和 MID360 激光雷达，在 S600 上采集。板端应用通过 Python 和 ROS 2 使用数据，PC 通过 SSH 远程预览和调试。</desc>
+  <rect width="1200" height="530" rx="18" fill="#101c29"/>
+  <g font-family="Inter, Segoe UI, Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif">
+    <g id="heading">
+      <text x="51" y="83" font-size="53" font-weight="700" fill="#f2f7fa">S600 传感器工作台</text>
+      <text x="1146" y="79" text-anchor="end" font-family="ui-monospace, monospace" font-size="24" letter-spacing="3" fill="#78d9d5">SENSIA</text>
+      <path d="M52 116H1148" stroke="#3a505d" stroke-width="2"/>
+    </g>
+    <g id="sensor-symbols" fill="none" stroke="#78d9d5" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+      <rect x="53" y="177" width="55" height="24" rx="8"/><circle cx="66" cy="189" r="5"/><circle cx="95" cy="189" r="5"/>
+      <path d="M54 310l28-17 28 17-28 17z M82 293v-21 M82 310v-16"/>
+      <path d="M59 414v17c0 11 45 11 45 0v-17"/><ellipse cx="81.5" cy="414" rx="22.5" ry="7"/><path d="M59 424c0 9 45 9 45 0"/>
+    </g>
+    <g id="sources" fill="#f2f7fa" font-size="39" font-weight="650">
+      <text x="134" y="189">5 台相机</text>
+      <text x="134" y="308">N300 PRO</text>
+      <text x="134" y="427">MID360</text>
+    </g>
+    <g id="source-details" fill="#b7cbd5" font-size="26">
+      <text x="134" y="232">深度 ×3 · 腕部 RGB ×2</text>
+      <text x="134" y="351">惯性测量</text>
+      <text x="134" y="470">激光点云</text>
+    </g>
+    <g id="sensor-bus" fill="none" stroke="#78d9d5" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M461 184h24q13 0 13 13v94q0 12 12 12h26 M461 303h75 M461 422h24q13 0 13-13v-94q0-12 12-12"/>
+      <path d="m531 295 9 8-9 8"/>
+      <g fill="#101c29"><circle cx="458" cy="184" r="5"/><circle cx="458" cy="303" r="5"/><circle cx="458" cy="422" r="5"/></g>
+    </g>
+    <g id="board">
+      <rect x="550" y="174" width="263" height="260" rx="12" fill="#18303b" stroke="#487077" stroke-width="2"/>
+      <text x="577" y="240" font-size="51" font-weight="700" fill="#f2f7fa">S600</text>
+      <text x="577" y="287" font-size="29" fill="#aeeae2">板端采集</text>
+      <path d="M577 319h208" stroke="#487077" stroke-width="2"/>
+      <text x="577" y="364" font-size="32" font-weight="600" fill="#f2f7fa">ROS 2 话题</text>
+      <text x="577" y="405" font-size="32" fill="#d0e2e8">Python API</text>
+    </g>
+    <g id="remote-link">
+      <text x="885" y="281" text-anchor="middle" font-size="32" font-weight="650" fill="#78d9d5">SSH</text>
+      <path d="M821 303h127m-9-8 9 8-9 8" stroke="#78d9d5" fill="none" stroke-width="3" stroke-linejoin="round"/>
+    </g>
+    <g id="operator-console">
+      <g fill="none" stroke="#d0e2e8" stroke-width="4" stroke-linejoin="round" stroke-linecap="round">
+        <rect x="974" y="207" width="165" height="103" rx="7"/>
+        <path d="M1048 311v16m17-16v16m-39 0h61"/>
+      </g>
+      <g stroke="#78d9d5" fill="none" stroke-linecap="round" stroke-width="3">
+        <path d="M991 258h15l9-13 10 30 13-43 11 31 9-12h16"/>
+        <path d="M1089 236h32m-32 14h25m-25 14h30m-30 14h17" opacity=".65"/>
+      </g>
+      <text x="1057" y="384" text-anchor="middle" font-size="40" font-weight="650" fill="#f2f7fa">PC 上位机</text>
+      <text x="1057" y="427" text-anchor="middle" font-size="28" fill="#b7cbd5">预览与调试</text>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,23 @@
+# Local development and generated builds
+__pycache__/
+*.py[cod]
+*.so
+*.egg-info/
+.venv/
+.pytest_cache/
+build/
+dist/
+install/
+log/
+
+# Board-specific state, raw captures, session files, and archives
+/diagnostics/
+/backups/
+/realsense_config/
+/device_inventory.json
+/d457_camera/camera.yaml
+/publish/
+/tmp/
+.env
+.env.*
+!.env.example
