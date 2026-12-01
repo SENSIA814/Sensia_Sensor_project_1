@@ -2,7 +2,7 @@
 
 在一台 S600 上采集五台相机、N300 PRO 惯导和 Livox MID360 雷达。机器人上的算法可以用 Python 或 ROS 2 直接读取原始数据，开发者可以在 Linux PC 上通过 SSH 查看图像、点云和姿态，检查设备参数与采集状态。
 
-[实机界面图册](#实机界面图册) · [项目展示页](docs/SHOWCASE.md) · [首次打开工作台](#首次打开工作台) · [Python 与 ROS 2 接口](#python-与-ros-2-接口) · [部署与设备绑定](#部署与设备绑定)
+[S600 板端调用手册](docs/S600_BOARD_API.md) · [实机界面图册](#实机界面图册) · [项目展示页](docs/SHOWCASE.md) · [首次打开工作台](#首次打开工作台) · [Python 与 ROS 2 接口](#python-与-ros-2-接口) · [部署与设备绑定](#部署与设备绑定)
 
 ![五台相机、N300 PRO 和 MID360 接入 S600。板端通过 ROS 2 向算法提供原始数据，PC 通过 SSH 获取远程预览。](assets/readme/dataflow.svg)
 
@@ -227,6 +227,8 @@ bash d457_camera/native/build_pc_decoder.sh
 ```
 
 ## Python 与 ROS 2 接口
+
+在机器人上接入算法时，可从[板端调用手册](docs/S600_BOARD_API.md)按七台设备查找功能、运行示例、查看采集服务或检查断流。[五相机分册](docs/board/CAMERAS.md)列出了各路图像、点云、标定、曝光和设备管理接口。[惯导与雷达分册](docs/board/IMU-LIDAR.md)列出了姿态、逐点时间、话题频率、诊断和直接驱动接口。
 
 在 **S600 终端**加载板端 ROS 2 Jazzy 环境。以下命令先读取一条原始惯导消息，然后测量雷达点云接收频率。按 `Ctrl+C` 结束测量。
 

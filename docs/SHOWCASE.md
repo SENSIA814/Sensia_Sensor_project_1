@@ -2,6 +2,8 @@
 
 机器人在 S600 上采集五台相机、一台 N300 PRO 和一台 MID360。板载算法通过 Python 或 ROS 2 读取原始数据，调试人员在 PC 上通过 SSH 查看同一组设备。关闭 PC 工作台后，板端采集服务继续运行。
 
+[S600 板端调用手册与七设备功能清单](S600_BOARD_API.md) · [PC 实机界面图册](../README.md#实机界面图册)
+
 ![五相机、N300 PRO 和 MID360 接入 S600，板端算法订阅 ROS 2 数据，PC 通过 SSH 接收调试预览](../assets/readme/dataflow.svg)
 
 ## 在工作台里能看到什么
