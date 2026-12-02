@@ -36,7 +36,7 @@ StartupNotify=false
         logdir = root / "diagnostics/s600_sensors"
         logdir.mkdir(parents=True,exist_ok=True)
         environment = dict(os.environ, OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="2")
-        command = ["/usr/bin/python3","-m","realsense_multi.app"]
+        command = [str(script)]
         if args.screenshot:
             command += ["--screenshot",args.screenshot,"--screenshot-after","20"]
         with (logdir/"desktop.log").open("ab") as stream:

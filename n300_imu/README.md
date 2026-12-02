@@ -2,7 +2,22 @@
 
 文中的 `diagnostics/` 路径是运行工具时使用的本机输出目录。实机历史记录和现场影像保存在采集端，仓库提供源码、测试和复现实验的命令。
 
-> 已新增 S600 独立 ROS 2 服务及七设备统一工作台。日常使用 `启动S600传感器工作台.sh`，接口见 [S600 集成说明](../s600_sensors/README.md)。下文旧直接采集模式需先停止 `n300-imu.service`；旧三算法分析与记录流程保留。
+## 在统一工作台使用 N300 PRO
+
+PC 在仓库根目录运行 `./启动S600传感器工作台.sh`，打开 N300 PRO 页面。板端由 `n300-imu.service` 采集 500 Hz 原始量并运行 ESKF。其他程序可以直接订阅，PC 关闭后仍可取数。[七设备板端 Python 和 ROS 2 接口](../s600_sensors/README.md#python-调用)
+
+在已部署的 S600 上读取一帧原始惯导和一帧滤波姿态：
+
+```bash
+cd ~/s600_sensors
+source s600_sensors/env.sh
+ros2 topic echo /n300/imu_raw sensor_msgs/msg/Imu --field angular_velocity --once --qos-reliability best_effort
+ros2 topic echo /n300/imu sensor_msgs/msg/Imu --field orientation --once --qos-reliability best_effort
+```
+
+## 三算法对比与原始记录
+
+以下直接采集模式用于对照实验，独占串口。运行直接采集前先在 S600 停止 `n300-imu.service`，结束后恢复该服务。回放和仿真可以离线运行。
 
 S600 用独立串口读取线程采集 N300 Pro，PC 通过 SSH 接收全部原始样本，以 500 Hz 运行三种姿态解算、记录数据，并显示曲线与三维姿态。不依赖 ROS 或厂家动态库。S600 采集端只使用 Python 标准库，PC 滤波使用 NumPy，桌面界面使用 PyQt5。基线 ESKF 独立实现；对比项使用固定版本 AHRS 源码和 quaternion-kalman-filter 的 Python 适配。
 
@@ -15,11 +30,11 @@ N300 Pro → S600 串口读取线程 → 有界缓冲 / 协议解析 → SSH
         → Qt 主线程：10 Hz 绘图
 ```
 
-这是长测后作出的必要调整：原来让 S600 单进程同时读取、运行三个滤波器并传输，在 538.74 秒测试中出现 219 次 CRC 错误和 108 次时间异常重置，不能作为稳定链路交付。完整失败日志保留在 `500hz/after_flat/analysis.json`，并未删除。最终默认路径分离采集与计算；移到 PC 前后，同一 17328 帧记录的三个算法四元数最大 L2 差小于 3×10⁻¹⁰，算法与输入顺序未改变。此调整后的验证记录位于 `500hz/isolated_capture/`。异常可能涉及主机调度/缓冲和 USB 链路，未单独确定硬件根因，不能只凭 CRC 消失断言硬件永远可靠。
+这是长测后作出的必要调整：原来让 S600 单进程同时读取、运行三个滤波器并传输，在 538.74 秒测试中出现 219 次 CRC 错误和 108 次时间异常重置，不能作为稳定链路交付。完整失败日志保留在 `500hz/after_flat/analysis.json`，并未删除。三算法实验路径分离采集与计算；移到 PC 前后，同一 17328 帧记录的三个算法四元数最大 L2 差小于 3×10⁻¹⁰，算法与输入顺序未改变。此调整后的验证记录位于 `500hz/isolated_capture/`。异常可能涉及主机调度/缓冲和 USB 链路，未单独确定硬件根因，不能只凭 CRC 消失断言硬件永远可靠。
 
 GUI 的滤波和记录进程也与 Qt 绘图进程隔离，避免 Python GIL 竞争拖慢滤波或日志。全部 500 Hz 数据先写入独立进程的文件，界面仅接收约 20 Hz 快照；帧计数仍统计全部输入。无界面 capture 不含绘图，可以直接在当前进程计算。最终无界面连续 3 分钟验证收到 89970 帧，89969 个间隔全为 2 ms，CRC/丢弃/缺样/重置均为 0，三种记录逐帧一致。PC 计算均值 0.592 ms、P99 1.102 ms；S600 队列峰值 1 个块、等待最大 0.686 ms。个别 PC 到达间隔仍有抖动，不是硬实时系统。
 
-## 启动
+### 启动三算法实验
 
 在本项目目录的 PC 终端运行：
 
@@ -189,7 +204,9 @@ v1.1 的问题定位：在运动前 5–55 秒静置片段，重力校正本身�
 复现（项目根目录，记录目录需含 `serial.bin`）：
 
 ```bash
-OPENBLAS_NUM_THREADS=1 python3 -m n300_imu.verify_yaw_fix <recording> --output <comparison-output>
+read -r -p '含 serial.bin 的录制目录：' N300_RECORDING_DIR
+OPENBLAS_NUM_THREADS=1 python3 -m n300_imu.verify_yaw_fix "${N300_RECORDING_DIR:?请填写录制目录}" \
+  --output diagnostics/n300_imu/yaw_fix/replay_comparison
 OPENBLAS_NUM_THREADS=1 python3 -m tools.benchmark_n300_yaw_fix
 python3 -m tools.verify_n300_gui --output diagnostics/n300_imu/yaw_fix/gui
 ```

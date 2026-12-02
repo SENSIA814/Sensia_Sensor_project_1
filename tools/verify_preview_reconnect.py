@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import subprocess
+import shlex
 import time
 from PyQt5 import QtCore
 from d457_camera.app import Worker as CameraWorker
@@ -10,7 +11,9 @@ from s600_sensors.panel import Worker as SensorWorker
 
 
 def services():
-    command='systemctl show realsense-camera@head_d457 realsense-camera@chest_d430 realsense-camera@chassis_d457 uvc-camera@left_wrist_rgb uvc-camera@right_wrist_rgb n300-imu mid360-lidar -p Id -p MainPID -p NRestarts'
+    script = ("import subprocess; from s600_sensors.installation import capture_units; "
+              "subprocess.run(['systemctl', 'show', *capture_units(), '-p', 'Id', '-p', 'MainPID', '-p', 'NRestarts'], check=True)")
+    command = 'cd "$HOME/d457_driver" && python3 -c ' + shlex.quote(script)
     return subprocess.check_output(ssh_args()+[command],text=True)
 
 

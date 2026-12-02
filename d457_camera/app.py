@@ -16,6 +16,7 @@ import numpy as np
 from PyQt5 import QtCore, QtGui, QtWidgets
 from .transport import Transport, ssh_args
 from .wire import unpack_zlib
+from .preview_policy import supports_aligned_depth, supports_cloud
 
 STYLE="""
 QWidget {background:#0b101a;color:#d9e3f1;font-family:'Noto Sans CJK SC','DejaVu Sans';font-size:12px;}
@@ -294,16 +295,18 @@ class Window(QtWidgets.QMainWindow):
         self.camera=getattr(args,"camera",None)
         self.preview_active=not getattr(args,'preview_managed',False)
         self.rgb_only=rgb_only=bool(self.camera and self.camera.get("backend")=="uvc")
+        self.oak=bool(self.camera and self.camera.get("backend")=="oak")
         self.alias=self.camera["alias"] if self.camera else "d457"
         self.display_name=self.camera.get("display_name",self.alias) if self.camera else "D457"
         self.prefix=self.camera["namespace"]+"/" if self.camera else "/camera/d457/"
         self.param_signature="";self.info_signature="";self.responses=set();self.last_stats=(time.monotonic(),0)
-        self.setWindowTitle("D457 · S600 远程相机工作台");self.resize(1450,940)
+        self.setWindowTitle(self.display_name+" · S600 远程相机工作台");self.resize(1450,940)
         root=QtWidgets.QWidget();self.setCentralWidget(root);outer=QtWidgets.QVBoxLayout(root);outer.setContentsMargins(18,14,18,12)
         title=QtWidgets.QHBoxLayout();label=QtWidgets.QLabel(self.display_name+"  /  SENSOR STUDIO");label.setObjectName("title");title.addWidget(label)
         title.addStretch();self.connection=QtWidgets.QLabel("●  未连接");title.addWidget(self.connection);outer.addLayout(title)
         subtitle=QtWidgets.QLabel("S600 板端采集  ·  RGB / Depth / Stereo IR / Point Cloud / IMU");subtitle.setObjectName("muted");outer.addWidget(subtitle)
         if rgb_only:subtitle.setText("S600 板端独立采集  ·  Wrist RGB  ·  曝光 / 白平衡 / 色彩调试")
+        if self.oak:subtitle.setText("S600 板端采集  ·  DepthAI  ·  RGB / 双目灰度 / 立体深度")
         body=QtWidgets.QHBoxLayout();outer.addLayout(body,1)
         side=QtWidgets.QFrame();side.setObjectName("side");side.setFixedWidth(245);sl=QtWidgets.QVBoxLayout(side);sl.setSpacing(10)
         sl.addWidget(QtWidgets.QLabel("连接与采集"));form=QtWidgets.QFormLayout()
@@ -339,6 +342,8 @@ class Window(QtWidgets.QMainWindow):
         overview=QtWidgets.QWidget();grid=QtWidgets.QGridLayout(overview);grid.setSpacing(8)
         self.views={}
         for i,(name,label,depth) in enumerate([("color","RGB 彩色",False),("depth","深度 · 悬停读取距离",True),("infra1","左红外 IR 1",False),("infra2","右红外 IR 2",False)]):
+            if self.oak and name in ("infra1","infra2"):
+                label="校正左目灰度" if name=="infra1" else "校正右目灰度"
             view=ImageView(label,depth);self.views[name]=view;grid.addWidget(view,i//2,i%2)
         if rgb_only:
             for name,view in self.views.items():
@@ -376,17 +381,31 @@ class Window(QtWidgets.QMainWindow):
             for name,view in self.views.items():
                 if not caps.get(name):view.title += " · 当前连接无此流"
             self.cloud_view.title="RGB 纹理点云" if caps.get("color") else "深度点云 · 无 RGB 纹理"
-            self.tabs.setTabEnabled(1,caps.get("depth",False))
-            self.tabs.setTabEnabled(2,caps.get("color",False) and caps.get("depth",False))
+            self.tabs.setTabEnabled(1,supports_cloud(caps))
+            self.tabs.setTabEnabled(2,supports_aligned_depth(caps))
             self.tabs.setTabEnabled(3,caps.get("gyro",False) or caps.get("accel",False))
             self.imu_note.setText("实测角速度和加速度；不提供融合定位姿态。")
             if rgb_only:
                 for index in (1,2,3):self.tabs.tabBar().setTabVisible(index,False)
                 self.info_select.setItemText(0,"实时信息：帧率 / USB 状态 / V4L2 控制值 / CameraInfo")
                 self.info_select.setItemText(1,"UVC 设备能力与支持档位")
+            if self.oak:
+                self.cloud_view.title="XYZ 深度点云 · 右目校正光学坐标"
+                self.info_select.setItemText(0,"实时信息：采集状态 / CameraInfo / 诊断")
+                self.info_select.setItemText(1,"DepthAI 设备清单与能力")
+                self.search.setPlaceholderText("按名称搜索此 DepthAI 节点的 ROS 参数")
+                hint.setText("MXID 和采集 FPS 为启动只读参数。双击可编辑的值，选中该行后应用。")
+                self.summary.setText(self.display_name+"\nDepthAI MXID "+self.camera["serial"])
         if args.connect: QtCore.QTimer.singleShot(300,self.toggle)
         if args.screenshot: QtCore.QTimer.singleShot(int(args.screenshot_after*1000),self.save_screenshot)
         if args.quit_after: QtCore.QTimer.singleShot(int(args.quit_after*1000),self.close)
+
+    def usb_speed(self):
+        device=self.hello.get("inventory",{}).get("device",{})
+        if self.oak:
+            status=self.state.get("details",{}).get(self.prefix+"status",{})
+            return status.get("device",{}).get("usb_speed") or status.get("usb_speed") or device.get("usb_speed") or "—"
+        return device.get("camera_info.usb_type_descriptor","—")
 
     def log(self,text): self.logs.appendPlainText(datetime.now().strftime("%H:%M:%S")+"  "+text)
     def preview_mode(self):
@@ -445,7 +464,11 @@ class Window(QtWidgets.QMainWindow):
             # pixels into display images when the corresponding view is visible.
             if view and view.isVisible():view.set_frame(header,data,received);view.update()
         if cloud:
-            header,points,received=cloud;self.cloud_view.points=points;self.cloud_view.received=received;self.cloud_view.source_points=header.get("source_points",len(points));self.cloud_view.update()
+            header,points,received=cloud
+            if self.oak:
+                label="PC 预览 · RGB 着色" if header.get("colored") else "XYZ 深度点云"
+                self.cloud_view.title=label+" · 右目校正光学坐标"
+            self.cloud_view.points=points;self.cloud_view.received=received;self.cloud_view.source_points=header.get("source_points",len(points));self.cloud_view.update()
         for name,row in batches:
             if name.endswith("gyro/sample"):self.gyro_plot.rows.append((row["stamp"],row["gyro"]))
             if name.endswith("accel/sample"):self.accel_plot.rows.append((row["stamp"],row["accel"]))
@@ -462,7 +485,16 @@ class Window(QtWidgets.QMainWindow):
             self.bandwidth.setText(f"网络 {bandwidth:.2f} MB/s\n预览目标 {effective:.1f} / 上限 {self.fps.value()} FPS")
             self.last_stats=(now,self.worker.bytes)
         info=hello.get("inventory",{}).get("device",{})
-        if info:
+        if self.oak:
+            config=hello.get("startup",{}).get("active_config",{})
+            params=state.get("parameters",{})
+            fps=params.get("fps",config.get("fps"))
+            rgb_fps=params.get("rgb_fps",config.get("rgb_fps",fps))
+            rows=[self.display_name, "DepthAI MXID "+self.camera["serial"], "USB "+str(self.usb_speed())]
+            if fps is not None:rows.append(f"RGB {rgb_fps:g} FPS · 深度/双目 {fps:g} FPS")
+            rows.append(self.prefix.rstrip("/"))
+            self.summary.setText("\n".join(rows))
+        elif info:
             model=self.camera.get("model") if self.camera else info.get("camera_info.name","—")
             self.summary.setText(self.alias+" · USB "+str(info.get("camera_info.usb_type_descriptor","—"))+"\n"+str(model)+"\n"+"\n".join(str(info.get("camera_info."+k,"—")) for k in ("serial_number","firmware_version"))+"\nROS 2 Jazzy · Domain 99")
             if self.camera and self.camera.get("backend")=="uvc":
@@ -497,11 +529,13 @@ class Window(QtWidgets.QMainWindow):
             if not caps.get("gyro"):
                 self.imu_note.setText("该模组没有 IMU 硬件。")
             changes=hello.get("startup",{}).get("fallbacks",[])
-            if changes:self.status.setText("USB / 能力降档："+"；".join(c["parameter"]+" → "+c["active"] for c in changes))
+            if changes:
+                reasons=[f"{c['parameter']} → {c['active']}" if isinstance(c,dict) else str(c) for c in changes]
+                self.status.setText("USB / 能力降档："+"；".join(reasons))
             current=hello.get("startup",{}).get("active_config",{})
             for name,view in self.views.items():
                 if not caps.get(name):view.placeholder="该模组没有可用的 "+name.upper()+" 流"
-                elif current and not current.get("enable_"+name):view.placeholder="此流未启用 / 当前 USB 模式不支持"
+                elif current.get("enable_"+name) is False:view.placeholder="此流未启用 / 当前 USB 模式不支持"
                 else:view.placeholder="等待 S600 实时画面"
     def update_info(self):
         index=self.info_select.currentIndex()
@@ -530,6 +564,8 @@ class Window(QtWidgets.QMainWindow):
     def apply_parameter(self):
         row=self.table.currentRow()
         if row<0:self.log("请先选中要应用的参数行");return
+        if not self.table.item(row,1).flags() & QtCore.Qt.ItemIsEditable:
+            self.log("此参数为只读");return
         name=self.table.item(row,0).text();text=self.table.item(row,1).text()
         try:value=json.loads(text)
         except ValueError:value=text

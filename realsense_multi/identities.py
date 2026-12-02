@@ -13,7 +13,7 @@ def named_camera(camera, sdk_model=None):
     """Keep the hardware serial and capabilities; change only its logical identity."""
     result = dict(camera)
     result["sdk_model"] = sdk_model or camera.get("sdk_model", camera["model"])
-    if camera["serial"] in MOUNTS:
+    if camera["serial"] in MOUNTS and not camera.get("mount_override"):
         result.update(MOUNTS[camera["serial"]])
     else:
         result.setdefault("display_name", camera["alias"])

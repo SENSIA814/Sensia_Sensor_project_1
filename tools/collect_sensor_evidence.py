@@ -22,13 +22,14 @@ def main():
     script = '''import hashlib,json,subprocess
 from pathlib import Path
 root=Path('/home/sunrise/d457_driver')
-units=['n300-imu.service','mid360-lidar.service']+['realsense-camera@'+x+'.service' for x in ['head_d457','chest_d430','chassis_d457']]+['uvc-camera@'+x+'.service' for x in ['left_wrist_rgb','right_wrist_rgb']]
+from s600_sensors.installation import capture_units
+units=capture_units()
 services={u:dict(line.split('=',1) for line in subprocess.check_output(['systemctl','show',u,'-p','MainPID','-p','ActiveState','-p','SubState','-p','UnitFileState','-p','NRestarts'],text=True).splitlines() if '=' in line) for u in units}
 paths=[root/'sensor_config/n300.yaml',root/'sensor_config/mid360.yaml',root/'realsense_config/cameras.json']+list((root/'realsense_config').glob('*/camera.yaml'))
 configs={str(p.relative_to(root)):{'sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'content':p.read_text()} for p in paths}
 print(json.dumps({'services':services,'configs':configs,'lidar_route':subprocess.check_output(['ip','route','get','192.168.1.132'],text=True),'python':subprocess.check_output(['python3','--version'],text=True),'processes':subprocess.check_output(['ps','-eo','pid,args'],text=True).splitlines()},ensure_ascii=False))
 '''
-    result = subprocess.run(ssh+["python3 -c "+shlex.quote(script)],capture_output=True,text=True,check=True,timeout=20)
+    result = subprocess.run(ssh+['cd "$HOME/d457_driver" && python3 -c '+shlex.quote(script)],capture_output=True,text=True,check=True,timeout=20)
     audit = json.loads(result.stdout)
     audit["processes"] = [line for line in audit["processes"] if any(x in line for x in
         ("-m n300_imu.ros_node", "-m n300_imu.filter_node", "-m mid360_lidar.ros_node", "-m s600_sensors.camera_worker")) and "python3 -c" not in line]

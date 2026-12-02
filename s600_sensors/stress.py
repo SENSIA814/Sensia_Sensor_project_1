@@ -11,17 +11,15 @@ import time
 
 from .continuity import Continuity
 
-ALIASES=('head_d457','chest_d430','chassis_d457','left_wrist_rgb','right_wrist_rgb')
-UNITS=['realsense-camera@'+a+'.service' for a in ALIASES[:3]]+[
-    'uvc-camera@'+a+'.service' for a in ALIASES[3:]]+['n300-imu.service','mid360-lidar.service','s600-camera-watchdog.service']
+from .installation import CAMERA_ALIASES, capture_units, installed_cameras
 
 
 def save(path,data):
     temp=path.with_suffix('.tmp');temp.write_text(json.dumps(data,ensure_ascii=False,indent=2));temp.replace(path)
 
 
-def services():
-    raw=subprocess.check_output(['systemctl','show',*UNITS,'-p','Id','-p','MainPID','-p','NRestarts','-p','ActiveState'],text=True)
+def services(units):
+    raw=subprocess.check_output(['systemctl','show',*units,'-p','Id','-p','MainPID','-p','NRestarts','-p','ActiveState'],text=True)
     return {x['Id']:x for x in (dict(line.split('=',1) for line in block.splitlines() if '=' in line)
                               for block in raw.strip().split('\n\n')) if 'Id' in x}
 
@@ -45,7 +43,11 @@ def quality_deltas(before,after):
         result={}
         def visit(prefix,value):
             for key,item in value.items():
-                if isinstance(item,dict):visit(prefix+key+'.',item)
+                if key == 'sequence_gaps' and isinstance(item, dict):
+                    for stream, gaps in item.items():
+                        if isinstance(gaps, int):
+                            result[prefix+key+'.'+stream] = gaps
+                elif isinstance(item,dict):visit(prefix+key+'.',item)
                 elif key in keys and isinstance(item,(int,float)):result[prefix+key]=item
         for topic,statuses in rows.items():
             for status in statuses:visit(topic+'/'+status['name']+'/',status['values'])
@@ -59,7 +61,8 @@ def probe(args):
     from rclpy.executors import SingleThreadedExecutor
     from .client import N300Client,Mid360Client
     from realsense_multi.client import CameraClient
-    from realsense_multi.config import camera_paths
+    from realsense_multi.config import resolve
+    from realsense_multi.streams import acquisition_rates, active_config
     rclpy.init();executor=SingleThreadedExecutor();nodes=[]
     specs={};trackers={};latest={};last_received={};health={};baseline={}
     start=None;stop=False;health_errors=[];quality_events=[];last_quality={}
@@ -73,22 +76,11 @@ def probe(args):
             specs['n300/'+name]=(.1,hz)
         specs.update({'mid360/points':(.5,10),'mid360/imu':(.1,200)})
     else:
-        streams=('color/image_raw','depth/image_rect_raw','infra1/image_rect_raw','infra2/image_rect_raw',
-                 'aligned_depth_to_color/image_raw','depth/color/points','gyro/sample','accel/sample','imu')
-        node=CameraClient(args.probe,streams=streams);nodes=[node]
-        caps=node.camera['capabilities']
-        state_path=camera_paths(node.camera)['status']
-        active=json.loads(state_path.read_text()).get('active_config',{}) if state_path.exists() else {}
-        for key,suffix,hz in (('color','color/image_raw',60),('depth','depth/image_rect_raw',30),
-            ('infra1','infra1/image_rect_raw',30),('infra2','infra2/image_rect_raw',30),
-            ('gyro','gyro/sample',200),('accel','accel/sample',100)):
-            if caps.get(key) and active.get('enable_'+key,True):specs[args.probe+'/'+suffix]=(.5,hz)
-        if caps.get('depth'):
-            specs[args.probe+'/depth/color/points']=(.5,30)
-        if caps.get('depth') and caps.get('color') and active.get('align_depth.enable',True):
-            specs[args.probe+'/aligned_depth_to_color/image_raw']=(.5,30)
-        if caps.get('gyro') and caps.get('accel') and active.get('unite_imu_method',2):
-            specs[args.probe+'/imu']=(.5,200)
+        camera = resolve(args.probe)
+        rates = acquisition_rates(camera, active_config(camera))
+        node = CameraClient(args.probe, streams=rates)
+        nodes = [node]
+        specs = {args.probe+'/'+topic: (max(.5, 2.5 / hz), hz) for topic, hz in rates.items()}
     trackers={k:Continuity(*v) for k,v in specs.items()}
     required_health=('n300/diagnostics','n300/filter_diagnostics','mid360/diagnostics') if args.probe=='sensors' else (args.probe+'/diagnostics',)
     for node in nodes:
@@ -117,7 +109,7 @@ def probe(args):
         while not stop:
             executor.spin_once(timeout_sec=.005);now=time.monotonic()
             if start is None:
-                missing=[k for k in specs if now-last_received.get(k,-1e9)>.5]
+                missing=[k for k, (timeout, _) in specs.items() if now-last_received.get(k,-1e9)>timeout]
                 missing.extend(k for k in required_health if now-last_received.get(k,-1e9)>3)
                 if now-warm>=10 and not missing:
                     start=now;baseline=json.loads(json.dumps(health));last_save=0.
@@ -125,16 +117,20 @@ def probe(args):
                 else:continue
             for tracker in trackers.values():tracker.check(now)
             if now-last_save>=10 or now-start>=args.seconds:
-                stats={k:t.snapshot(now) for k,t in trackers.items()}
+                stats={k:dict(t.snapshot(now), expected_hz=t.expected_hz) for k,t in trackers.items()}
                 deltas=quality_deltas(baseline,health)
                 diagnostic_age={k:now-last_received.get(k,-1e9) for k in required_health}
                 passed=(all(v['count']>0 and not v['arrival_stalls'] and not v['stamp_backwards']
                             and v['max_source_gap_s']<=v['timeout_s'] for v in stats.values())
                         and all(age<=3 for age in diagnostic_age.values()) and not health_errors and not any(deltas.values()))
+                if args.probe != 'sensors':
+                    passed = passed and all(v['hz'] >= .70 * v['expected_hz'] for v in stats.values())
                 report=dict(probe=args.probe,pid=os.getpid(),duration_s=now-start,complete=now-start>=args.seconds,
                             passed=passed,streams=stats,diagnostics_before=baseline,diagnostics_after=health,
                             health_errors=health_errors,quality_counter_deltas=deltas,quality_events=quality_events,
                             diagnostic_age_s=diagnostic_age,started_monotonic=start)
+                if args.probe != 'sensors':
+                    report['camera'] = dict(serial=camera['serial'], backend=camera.get('backend', 'realsense'))
                 save(args.output,report);last_save=now
             if now-start>=args.seconds:break
     except Exception as exc:
@@ -148,7 +144,8 @@ def probe(args):
 
 def orchestrate(args):
     args.output.mkdir(parents=True,exist_ok=True)
-    initial=services();stop=False;children={};logs=[];samples=[];events=[]
+    units = capture_units() + ['s600-camera-watchdog.service']
+    initial=services(units);stop=False;children={};logs=[];samples=[];events=[]
     for unit,info in initial.items():
         if info['ActiveState']!='active':events.append(dict(unit=unit,error='Service not active before test',state=info))
     def stopped(*_):
@@ -157,12 +154,13 @@ def orchestrate(args):
     signal.signal(signal.SIGTERM,stopped);signal.signal(signal.SIGINT,stopped)
     begin=time.monotonic();started=datetime.now().astimezone().isoformat();last_cpu=None;last_loopback=None
     try:
-        for name in (*ALIASES,'sensors'):
+        probes = [camera["alias"] for camera in installed_cameras()] + ["sensors"]
+        for name in probes:
             log=(args.output/(name+'.log')).open('w');logs.append(log)
             children[name]=subprocess.Popen([sys.executable,'-m','s600_sensors.stress','--probe',name,'--seconds',str(args.seconds),
                                             '--output',str(args.output/(name+'.json'))],stdout=log,stderr=log)
         while not stop:
-            now=time.monotonic();status=services()
+            now=time.monotonic();status=services(units)
             for unit,info in status.items():
                 if info!=initial[unit] and not any(e.get('unit')==unit for e in events):events.append(dict(unit=unit,before=initial[unit],after=info,elapsed=now-begin))
             cpu=list(map(int,Path('/proc/stat').read_text().splitlines()[0].split()[1:9]));busy=None
@@ -209,7 +207,7 @@ def orchestrate(args):
 
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--seconds',type=float,default=1800)
-    parser.add_argument('--probe',choices=(*ALIASES,'sensors'));parser.add_argument('--output',type=Path,required=True)
+    parser.add_argument('--probe',choices=(*CAMERA_ALIASES,'chassis_d457','sensors'));parser.add_argument('--output',type=Path,required=True)
     args=parser.parse_args()
     if not 10<=args.seconds<=7200:parser.error('seconds must be in 10..7200')
     return probe(args) if args.probe else orchestrate(args)

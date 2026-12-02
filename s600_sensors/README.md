@@ -1,12 +1,14 @@
 # S600 统一传感器工作台与 Python / ROS 2 接口
 
+**2026-12-02 接线更新**　底盘已换为 OAK-D Pro AF，板端使用 `python3 -m oak_camera.client --camera chassis_oak_d_pro`，ROS 2 话题前缀为 `/camera/chassis_oak_d_pro/`。原底盘 RealSense 已移至 `head_d457`。11 月 30 日和 12 月 1 日的压测数据对应更换前的硬件。当前配置、话题和维护命令见 [OAK 板端接口](../oak_camera/README.md)。
+
 板载算法接入可先查阅[板端调用手册与七设备功能清单](../docs/S600_BOARD_API.md)。
 
 文中的 `diagnostics/` 路径是运行工具时使用的本机输出目录。实机历史记录和现场影像保存在采集端，仓库提供源码、测试和复现实验的命令。
 
 将 **五相机、N300 PRO、MID360** 接入同一个原生 Qt 上位机。S600 上每个设备独立采集、独立启停；板端 Python / ROS 算法和 PC 预览同时订阅。关闭 PC 窗口只退出预览，不停止 S600 采集。
 
-这里的“固件包”是可部署的 Python 驱动、ROS 2 节点、配置与 systemd 服务，**没有刷写传感器硬件固件**。现有 S600 的 Jazzy、RealSense SDK / 内核适配和五相机配置继续沿用。
+这里的“固件包”是可部署的 Python 驱动、ROS 2 节点、配置与 systemd 服务，**没有刷写传感器硬件固件**。采集端使用 ROS 2 Jazzy、RealSense SDK、DepthAI 2.30.x 和腕部相机的 V4L2 接口。
 
 ## PC 启动
 
@@ -38,7 +40,7 @@ PC 预览有界缓存、丢弃积压，并标记离线/过期；不是全速无�
 
 统一窗口默认只订阅每个相机总览卡片需要的 RGB，D430 订阅深度。打开相机的画面、点云、对齐深度、IMU 或设备信息页时，桥接自动订阅对应内容；切走后释放这些额外订阅。指标显示「未订阅」表示当前页面不接收该流，不表示板端停止采集。相机快照只保存两秒内收到的预览，并在 `freshness.json` 中记录过期而跳过的数据；它不是同步曝光快照。
 
-S600 的默认预览路径为：
+S600 根据设备、数据类型和协商的预览格式选择传输路径。RGB 支持 VPU 视频编码，JPEG 和无损深度走以下路径。
 
 - **JPU**：彩色和红外的 JPEG 编码，独立本地辅助进程复用硬件编码会话。
 - **腕部 MJPEG 透传**：直接发送相机原始 JPEG，保留原始压缩字节，预览不做解码、RGB/YUV 转换或二次编码。新增 `color/image_raw/compressed`，现有 `color/image_raw` 在有订阅者时仍按原分辨率、原帧率解码发布 RGB；这个 RGB 解码分支仍使用 CPU，不宣称已做 JPU 解码。
@@ -66,7 +68,7 @@ bash d457_camera/native/build_receiver.sh
 
 多路原图同时被算法和预览订阅时，曾实测 D430 接收降到约 8 Hz，而驱动仍以 30 Hz 发布。为此增加 `fastdds_local.xml`：只使用回环接口 `127.0.0.1`，每个 DDS 接收 socket 请求 16 MiB 缓冲。`--tune-dds` 备份后将系统 `net.core.rmem_max` 上限至少提高到 16 MiB，不改全局默认缓冲，也不降低已有更高上限；持久配置为 `/etc/sysctl.d/70-s600-sensor-dds.conf`，原值和原文件内容保存在板端 `backups/dds-before-*.json`。调整依据见 [Fast DDS 大数据速率文档](https://fast-dds.docs.eprosima.com/en/2.6.x/fastdds/use_cases/large_data/large_data.html)。
 
-加载 `d457_camera/env.sh` 时，仅在上限足够、使用 Fast DDS 且没有调用者自定义 DDS profile 的情况下启用此配置。此时 `ROS_LOCALHOST_ONLY=0`，本机限制由 XML 的回环接口白名单负责，避免 ROS 改写自定义传输参数；PC 仍走 SSH。重复加载环境不会丢失配置。其他 RMW 或自定义 profile 保持调用者选择，原始 Topic 的 Best Effort QoS 不变。完成调优后重新连接预览或重新启动自己的订阅程序即可，已运行的采集服务不需要重启。
+加载 `s600_sensors/env.sh` 时，仅在上限足够、使用 Fast DDS 且没有调用者自定义 DDS profile 的情况下启用此配置。此时 `ROS_LOCALHOST_ONLY=0`，本机限制由 XML 的回环接口白名单负责，避免 ROS 改写自定义传输参数；PC 仍走 SSH。重复加载环境不会丢失配置。其他 RMW 或自定义 profile 保持调用者选择，原始 Topic 的 Best Effort QoS 不变。完成调优后重新连接预览或重新启动自己的订阅程序即可，已运行的采集服务不需要重启。
 
 2026-11-30 本机实测，七设备总览、相机预览 8 FPS，硬件配置和七个采集服务 PID 均未变化：
 
@@ -95,7 +97,7 @@ PC 只为当前可见的图像视图执行色彩和深度显示转换；隐藏�
 
 相机和 IMU/雷达 PC 预览在 EOF、解码失败或 15 秒无包后自动重连，重试等待 1、2、4、8 秒封顶。重新连接会恢复当前显示页；离线控制命令被拒绝，未确认的修改、重启、校准不会自动重发。旧图仍按接收时间标记过期。SSH 认证过期仍需要在终端重新登录。
 
-`s600-camera-watchdog.service` 额外监控三台 RealSense 的源帧诊断计数。启动或设备重新出现后宽限 30 秒，某启用流 8 秒不增长时，仅恢复这台已启动且 USB 存在的相机；同一台最密集每 60 秒一次。使用 USB ASIC 序列号匹配已绑定的模块，手动停止的服务不会被它启动。`realsense_config/watchdog_status.json` 和该服务日志记录恢复原因。驱动、USB 或网络故障后的恢复会产生可测间隙，不能算成无中断验收。
+`s600-camera-watchdog.service` 通过注册表选择 RealSense 设备并监控其源帧诊断计数（当前为头部和胸部）。启动或设备重新出现后宽限 30 秒，某启用流 8 秒不增长时，仅恢复这台已启动且 USB 存在的相机；同一台最密集每 60 秒一次。使用 USB ASIC 序列号匹配已绑定的模块，手动停止的服务不会被它启动。`realsense_config/watchdog_status.json` 和该服务日志记录恢复原因。驱动、USB 或网络故障后的恢复会产生可测间隙，不能算成无中断验收。
 
 实机恢复测试只结束测试创建的 SSH 预览子进程：相机画面约 4.5 秒恢复、IMU/雷达约 2.1 秒恢复，七个采集服务 PID / 重启计数不变。这证明自动恢复行为，不能称为网络故障期间无数据间隙。
 
@@ -103,8 +105,8 @@ PC 只为当前可见的图像视图执行色彩和深度显示转换；隐藏�
 
 ```bash
 # S600：只读全速订阅五相机 + N300 + MID360，并采集服务和资源状态
-cd /home/sunrise/d457_driver
-source d457_camera/env.sh
+cd ~/s600_sensors
+source s600_sensors/env.sh
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python3 -m s600_sensors.stress \
   --seconds 1800 --output /tmp/s600_stress
 
@@ -123,7 +125,7 @@ PC 可运行 `python3 -m tools.check_sensor_stress --run endurance_final` 获取
 
 ### 进程内预览、PC 点云与 VPU 视频（优化 5–7）
 
-三台 RealSense 各使用一个独立 C++ 组件容器，官方相机驱动和只读预览接收组件启用 ROS2 intra-process。全速帧缓存留在硬件所属进程，Python 仅按预览频率通过有界 Unix socket 取样；`preview.receiver=ros2-intra-process` 和每话题 `intra_process_count` 可验证真实交付路径。采样跨进程仍有复制，外部 ROS2 订阅者仍走 DDS；N300、MID360 和腕部相机继续独立运行。依据为 [RealSense ROS 官方组件说明](https://github.com/realsenseai/realsense-ros)。
+本车头部和胸部 RealSense 可分别启用独立 C++ 组件容器，官方相机驱动和只读预览接收组件启用 ROS2 intra-process。全速帧缓存留在硬件所属进程，Python 仅按预览频率通过有界 Unix socket 取样；`preview.receiver=ros2-intra-process` 和每话题 `intra_process_count` 可验证真实交付路径。采样跨进程仍有复制，外部 ROS2 订阅者仍走 DDS；底盘 OAK 使用独立 DepthAI 服务，经 ROS 发布。N300、MID360 和腕部相机也各有独立服务。依据为 [RealSense ROS 官方组件说明](https://github.com/realsenseai/realsense-ros)。
 
 PC 默认从无损 16 位深度、CameraInfo 与深度/彩色外参生成显示点云。RGB 只选时间戳相差不超过 50 ms 的最近预览帧，缺少匹配颜色时显示统一颜色；旧深度不会因重复状态消息变成“新帧”。深度单位保持毫米，点云为米。板端算法订阅的原始 PointCloud2、分辨率、帧率和相机身份不变。这里迁移到 PC 的是显示计算，不宣称全部传感器计算已经转移到 GPU/BPU。
 
@@ -141,8 +143,8 @@ S600_RGB_PREVIEW=h265 ./启动S600传感器工作台.sh
 S600_RGB_PREVIEW=jpeg S600_CLOUD_PREVIEW=board ./启动S600传感器工作台.sh
 
 # S600：逐台启用/回退组件，需要计划内重启所选相机
-cd /home/sunrise/d457_driver
-source d457_camera/env.sh
+cd ~/s600_sensors
+source s600_sensors/env.sh
 python3 -m realsense_multi.composition chest_d430
 sudo systemctl restart realsense-camera@chest_d430.service
 # 回退示例（配置先备份到 backups/composition-before-*.json）
@@ -154,15 +156,15 @@ sudo systemctl restart realsense-camera@chest_d430.service
 
 2026-12-01 本机验收：三台相机实际进程内交付与同帧点云几何通过；H.264/H.265 两种分辨率、关键帧恢复、PC 解码兼容性通过；Python 回归 110 项通过。原始档位保持不变时，全流负载两段 60 秒平均 CPU 为 63.77% / 63.63%，上一版为 67.75% / 67.87%（整机 18 核合计 100%）；纯采集约 17.88%，与上一版 17.66% 接近。全流内存约 6.92–6.93 GiB，上一版约 6.76 GiB。不同时间的整机测量不能作为某一硬件单独的加速比；受预览带宽预算影响，整体 Wi-Fi 输出仍约 46 Mbit/s。
 
-正式板端 600 秒测试通过：30 路原始 ROS 流共 2,052,077 条消息，未检测到接收停顿、时间戳倒退、质量计数增量或服务重启，最大接收间隔 0.135 秒。PC 700 秒预览完成但严格连续性验收未通过：两次 IMU/雷达显示新鲜度告警（一次相对积压 0.643 秒，一次接收年龄 0.624 秒），最大预览接收间隔 1.297 秒；均自行恢复，未重连，VPU 编解码无错误。内核记录 22 条 Wi-Fi `txwd is not idle` 告警，未见 USB 断开；无线告警与显示延迟的因果关系未单独验证。记录完整保留，不能声称全链路零卡顿。测试结束后另修正腕部自动模式在话题发现阶段临时转码的问题；稳定阶段策略、采集参数与上述长测一致，并重新检查实际界面启动和切页。
+更换底盘前（2026-12-01）板端 600 秒测试通过：30 路原始 ROS 流共 2,052,077 条消息，未检测到接收停顿、时间戳倒退、质量计数增量或服务重启，最大接收间隔 0.135 秒。PC 700 秒预览完成但严格连续性验收未通过：两次 IMU/雷达显示新鲜度告警（一次相对积压 0.643 秒，一次接收年龄 0.624 秒），最大预览接收间隔 1.297 秒；均自行恢复，未重连，VPU 编解码无错误。内核记录 22 条 Wi-Fi `txwd is not idle` 告警，未见 USB 断开；无线告警与显示延迟的因果关系未单独验证。记录完整保留，不能声称全链路零卡顿。测试结束后另修正腕部自动模式在话题发现阶段临时转码的问题；稳定阶段策略、采集参数与上述长测一致，并重新检查实际界面启动和切页。
 
-源码统一部署到 `/home/sunrise/d457_driver`。
+板端工程入口为 `~/s600_sensors`。进入目录后运行 `source s600_sensors/env.sh` 加载环境。
 
 | 设备 | 固定绑定 | systemd 服务 |
 |---|---|---|
-| Head D457 | SN `234222303969` | `realsense-camera@head_d457` |
+| 头部 RealSense（SDK D455） | 原底盘 RealSense，序列号尾号 0386 | `realsense-camera@head_d457` |
 | Chest D430 | SN `143322073322` | `realsense-camera@chest_d430` |
-| Chassis D457 | SN `235422300386` | `realsense-camera@chassis_d457` |
+| 底盘 OAK-D Pro AF | DepthAI MXID | `oak-camera@chassis_oak_d_pro.service` |
 | Left Wrist RGB | 原左腕 USB by-path | `uvc-camera@left_wrist_rgb` |
 | Right Wrist RGB | 原右腕 USB by-path | `uvc-camera@right_wrist_rgb` |
 | N300 PRO | `/dev/serial/by-id/usb-1a86_USB_Single_Serial_5B0B030614-if00`，921600 / 8N1 | `n300-imu` |
@@ -173,8 +175,8 @@ sudo systemctl restart realsense-camera@chest_d430.service
 雷达每次服务启动前执行 `network_setup.py`，依据保存配置恢复 eth1 地址和 `/32` 雷达专用路由。保持原有 Wi-Fi、默认路由和 eth1 的其他地址；发现冲突路由时拒绝覆盖。eth1 是本台 S600 的显式网口绑定，换网口须修改该文件。驱动本身以 sunrise 普通用户运行。
 
 ```bash
-cd /home/sunrise/d457_driver
-source d457_camera/env.sh
+cd ~/s600_sensors
+source s600_sensors/env.sh
 systemctl status n300-imu mid360-lidar --no-pager
 sudo systemctl restart n300-imu
 journalctl -u mid360-lidar -n 40 --no-pager
@@ -192,7 +194,7 @@ N300 服务内部有两个进程：`n300_driver` 独占串口并发布原始量�
 
 ## ROS 2 Topics
 
-在 S600 中加载 `d457_camera/env.sh`。默认 `ROS_DOMAIN_ID=99`，本机 DDS 发现。PC 通过 SSH 订阅桥接，不需要把 ROS DDS 暴露到 Wi-Fi。数据使用 SensorData / Best Effort / Volatile；诊断发布为 Reliable。订阅端使用兼容 QoS。
+在 S600 中加载 `s600_sensors/env.sh`。默认 `ROS_DOMAIN_ID=99`，本机 DDS 发现。PC 通过 SSH 订阅桥接，不需要把 ROS DDS 暴露到 Wi-Fi。数据使用 SensorData / Best Effort / Volatile；诊断发布为 Reliable。订阅端使用兼容 QoS。
 
 | Topic | 类型 | 默认频率 / 含义 |
 |---|---|---|
@@ -208,7 +210,7 @@ N300 服务内部有两个进程：`n300_driver` 独占串口并发布原始量�
 | `/mid360/points` | `sensor_msgs/msg/PointCloud2` | 默认约 10 Hz，完整 XYZ、intensity、tag、offset_time、time、timestamp |
 | `/mid360/imu` | `sensor_msgs/msg/Imu` | 约 200 Hz，雷达内置 IMU，无姿态 |
 | `/mid360/diagnostics` | `diagnostic_msgs/msg/DiagnosticArray` | 1 Hz，接收、丢包、CRC 兼容、时间与参数 |
-| `/camera/<alias>/...` | 原有标准图像、点云、IMU 等 | 五相机原命名空间保持，详见 `realsense_multi/README.md` |
+| `/camera/<alias>/...` | 原有标准图像、点云、IMU 等 | 底盘为 `/camera/chassis_oak_d_pro/`。[五相机话题与服务](../realsense_multi/README.md) |
 
 `/n300/recalibrate`：`std_srvs/srv/Trigger`，静置至少 2 秒重新估计零偏，并把相对航向归零。
 
@@ -231,7 +233,7 @@ N300 时间以首个接收时刻锚定 S600 墙钟，后续间隔跟随设备毫
 ```python
 from s600_sensors.client import SensorSuite
 
-with SensorSuite(cameras=("head_d457", "chest_d430", "chassis_d457",
+with SensorSuite(cameras=("head_d457", "chest_d430", "chassis_oak_d_pro",
                           "left_wrist_rgb", "right_wrist_rgb")) as robot:
     while True:
         robot.spin_once(timeout=0.01)
@@ -286,19 +288,19 @@ python3 -m tools.deploy_s600_sensors --build-preview --build-eskf --tune-dds --p
 python3 -m tools.deploy_s600_sensors --archive publish/S600传感器集成包.tar.gz
 ```
 
-归档包含六个模块及文件校验清单。它不包含 ARM64 系统依赖、RealSense 厂商二进制 SDK、PC 凭据、录制文件或板端当前相机绑定；迁移到新板前须安装相应依赖并复制已确认的设备配置。现有 S600 不需要重新安装相机驱动。
+归档包含七个驱动、工作台与公共接口模块，以及部署工具、测试和文件校验清单。它不包含 ARM64 系统依赖、RealSense 厂商二进制 SDK、PC 凭据、录制文件或板端当前相机绑定；迁移到新板前须安装相应依赖并复制已确认的设备配置。现有 S600 不需要重新安装相机驱动。
 
 N300 与 MID360 都有独立 `ament_python` 包，方便加入总装工作区：
 
 ```bash
-source /opt/ros/jazzy/setup.bash
+cd ~/s600_sensors
+source s600_sensors/env.sh
 colcon build --base-paths n300_imu mid360_lidar \
   --packages-select n300_imu mid360_lidar
 source install/setup.bash
-export ROS_DOMAIN_ID=99 ROS_LOCALHOST_ONLY=1
-# 使用 launch 前先停止同设备 systemd 服务，不能启动两个硬件拥有者。
-ros2 launch n300_imu n300.launch.py params_file:=/home/sunrise/d457_driver/sensor_config/n300.yaml
-ros2 launch mid360_lidar mid360.launch.py params_file:=/home/sunrise/d457_driver/sensor_config/mid360.yaml
+# 以下两条按设备择一执行。手动启动前先停止对应的 systemd 服务，退出后恢复。
+ros2 launch n300_imu n300.launch.py params_file:="$PWD/sensor_config/n300.yaml"
+ros2 launch mid360_lidar mid360.launch.py params_file:="$PWD/sensor_config/mid360.yaml"
 ```
 
 默认推荐由现有 systemd 服务采集，总装算法直接订阅。安装 TF、各传感器时间同步、SLAM/导航和融合定位属于后续总装配置。

@@ -21,3 +21,15 @@ def test_trailing_silence_is_detected_without_another_frame():
     c=Continuity(.1);c.observe(1.)
     assert c.snapshot(1.2)['arrival_stalls']==1
     assert c.snapshot(2.)['arrival_stalls']==1
+
+
+def test_oak_image_sequence_gaps_are_counted_during_stress():
+    from s600_sensors.stress import quality_deltas
+
+    def diagnostics(depth_gaps, frames):
+        return {'chassis_oak_d_pro/diagnostics': [{'name': 'chassis_oak_d_pro: OAK capture', 'values': {
+            'sequence_gaps': {'color': 1, 'depth': depth_gaps}, 'frames': {'color': frames, 'depth': frames}}}]}
+
+    diff = quality_deltas(diagnostics(2, 40), diagnostics(3, 100))
+    assert diff == {'chassis_oak_d_pro/diagnostics/chassis_oak_d_pro: OAK capture/sequence_gaps.color': 0,
+                    'chassis_oak_d_pro/diagnostics/chassis_oak_d_pro: OAK capture/sequence_gaps.depth': 1}

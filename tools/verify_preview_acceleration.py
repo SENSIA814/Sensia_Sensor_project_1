@@ -21,7 +21,7 @@ def main():
     window.show()
     steps=[('overview',None,0)]
     for alias,indices in (('head_d457',(0,1,2,3,4)),('chest_d430',(0,1)),
-                          ('chassis_d457',(0,1,2,3)),('left_wrist_rgb',(0,)),('right_wrist_rgb',(0,))):
+                          ('chassis_oak_d_pro',(0,1,2,3)),('left_wrist_rgb',(0,)),('right_wrist_rgb',(0,))):
         steps.extend((alias+'_'+str(i),alias,i) for i in indices)
     steps += [('n300',None,1),('mid360',None,2),('overview_restored',None,0)]
     result={'checks':{},'steps':{}}

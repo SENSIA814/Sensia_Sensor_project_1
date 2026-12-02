@@ -1,6 +1,19 @@
-> 当前 S600 多相机部署使用 `head_d457`（头部）、`chest_d430`（胸口）、`chassis_d457`（底盘）。请以 [多相机调用文档](../realsense_multi/README.md) 为准；下文保留原单相机部署记录。
+# D457 单相机部署记录与现用入口
 
-# D457：S600 板端接口与 PC 远程工作台
+现用七设备工作台在 PC 工程根目录通过 `./启动S600传感器工作台.sh` 打开。原底盘 RealSense 已移至头部，SDK 枚举型号为 D455，使用 `head_d457`。现底盘为 OAK-D Pro AF，使用 `chassis_oak_d_pro`。[多相机调用](../realsense_multi/README.md) · [底盘 OAK 接口](../oak_camera/README.md)
+
+如需在 S600 读取这两台相机，可运行：
+
+```bash
+cd ~/s600_sensors
+source s600_sensors/env.sh
+python3 -m realsense_multi.client --camera head_d457 --seconds 5
+python3 -m oak_camera.client --camera chassis_oak_d_pro --seconds 5
+```
+
+## 2026-11-27 单相机部署记录
+
+以下参数、`/camera/d457` 话题和 `d457-camera.service` 对应当时的部署。现用七设备配置已停用该服务，头部和底盘各自通过上方的程序读取。
 
 文中的 `diagnostics/` 路径是运行工具时使用的本机输出目录。实机历史记录和现场影像保存在采集端，仓库提供源码、测试和复现实验的命令。
 
@@ -10,7 +23,7 @@ PC 桌面和应用菜单也有 `D457 · S600 相机工作台` 入口，双击即
 
 相机序列号为 `235422300386`，D457 在 USB 模式下报告为 D455。相机原固件 `5.17.3.10` 保持不变。本项目部署的是 SDK、Python 接口、ROS 2 驱动与调试工具，不是刷写相机固件。
 
-## 运行与连接
+### 当时的运行环境
 
 S600 安装 ROS 2 Jazzy 相机驱动 `realsense2_camera 4.59.1`，Python 3.12 接口基于 `librealsense 2.59.1` 编译。SDK 与构建产物留在独立目录 `sdk/`、`build-sdk/` 和 `vendor/`。
 
@@ -20,14 +33,11 @@ S600 安装 ROS 2 Jazzy 相机驱动 `realsense2_camera 4.59.1`，Python 3.12 �
 # S600 本机；设定 Python 与 ROS 运行环境
 source /home/sunrise/d457_driver/d457_camera/env.sh
 
-# 管理相机服务
-sudo systemctl start d457-camera
-sudo systemctl stop d457-camera
-sudo systemctl restart d457-camera
+# 查看旧服务留存的日志
 journalctl -u d457-camera -n 50 --no-pager
 ```
 
-服务已配置为随 S600 开机启动。板端发布者不依赖 PC 界面，关闭上位机仅关闭远程订阅。`ready.py` 检查实际 USB 3 链路，480 Mb/s 或相机未接入时等待，避免将不支持的 RGB 60 FPS 档位静默降档。
+当时的单相机服务配置为随 S600 开机启动。板端发布者不依赖 PC 界面，关闭上位机仅关闭远程订阅。`ready.py` 检查实际 USB 3 链路，480 Mb/s 或相机未接入时等待，避免将不支持的 RGB 60 FPS 档位静默降档。
 
 PC 通过 OpenSSH 接收预览和状态，不依赖 PC 与 S600 的 ROS 发行版一致。没有保存 SSH 密码；使用现有连接或用户自己的 SSH 密钥。会话过期时在 PC 终端登录：
 
@@ -36,7 +46,7 @@ ssh -M -S /tmp/d457_s600_control -o ControlPersist=4h \
   -o StrictHostKeyChecking=yes -fN sunrise@192.168.1.135
 ```
 
-## 板端默认输出
+### 单相机配置的输出
 
 默认命名空间 `/camera/d457`，节点 `/camera/d457`，`ROS_DOMAIN_ID=99`，ROS 发现限定 S600 本机。其他内部节点应使用相同环境。PC 通过 SSH 访问。
 
@@ -68,7 +78,7 @@ ros2 topic echo /camera/d457/gyro/sample --once
 ros2 param list /camera/d457
 ```
 
-## Python 内部调用
+### 单相机配置的 Python 调用
 
 已有相机服务运行时，使用 ROS 订阅接口共享数据，避免第二个程序争抢相机：
 
@@ -93,7 +103,7 @@ finally:
 
 快速运行订阅示例：`python3 -m d457_camera.client`。需要直接使用官方 SDK 时，先停止相机服务，再在同一环境 `import pyrealsense2 as rs`。独占 SDK 程序结束后可重新启动服务。
 
-## PC 工作台
+### 单相机工作台
 
 - 图像总览：RGB、深度、左右红外；鼠标移到深度图上读取米制距离。
 - 3D 点云：旋转、平移、缩放、复位，显示光学坐标轴。
@@ -106,7 +116,7 @@ finally:
 
 网络预览默认 10 FPS、点云最多 18000 点且约 5 FPS。RGB/红外预览使用 JPEG，深度使用无损 PNG。预览限频、抽点和网络拥塞丢弃仅作用于调试通道；板端 ROS 保留驱动输出。上方频率卡片显示板端订阅计数，不把网络预览帧率冒充相机采集帧率。数据过期会明确标记。
 
-## 验证与源码
+### 单相机版本的验证与源码
 
 ```bash
 # PC：协议、大小端、行填充、深度数据与点云布局验证

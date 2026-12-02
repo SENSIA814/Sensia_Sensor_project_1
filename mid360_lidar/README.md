@@ -2,7 +2,20 @@
 
 文中的 `diagnostics/` 路径是运行工具时使用的本机输出目录。实机历史记录和现场影像保存在采集端，仓库提供源码、测试和复现实验的命令。
 
-> 已加入 S600 七设备统一工作台，常驻 `mid360-lidar.service`，PC 通过 ROS 订阅桥接预览，可与板端算法同时使用。服务启动自动恢复专用雷达路由，详见 [统一集成说明](../s600_sensors/README.md)。下文旧独占式 GUI 仅供专项实验，使用前需停止常驻服务；原“未启用开机服务/临时网络”描述为旧版本记录。
+## 从工作台和板端读取 MID360
+
+PC 在仓库根目录运行 `./启动S600传感器工作台.sh`，打开 MID360 页面查看点云和内置 IMU。S600 的 `mid360-lidar.service` 独占雷达 UDP 端口，PC 和板端算法可同时订阅。[七设备板端 Python 和 ROS 2 接口](../s600_sensors/README.md#python-调用)
+
+在已部署的 S600 上查看一批点云的坐标系和一帧内置 IMU：
+
+```bash
+cd ~/s600_sensors
+source s600_sensors/env.sh
+ros2 topic echo /mid360/points sensor_msgs/msg/PointCloud2 --field header.frame_id --once --qos-reliability best_effort
+ros2 topic echo /mid360/imu sensor_msgs/msg/Imu --field angular_velocity --once --qos-reliability best_effort
+```
+
+## UDP 直接采集与 ROS 发布
 
 底层直接实现 Livox UDP 协议，使用 Python 标准库，不依赖 Livox SDK、ROS 或图形环境。PC 桌面界面通过 SSH 接收真实 UDP 数据，用 NumPy / PyQt5 显示点云。ROS 2 适配器在 S600 内直接调用同一个底层驱动，PC 关闭后仍可独立工作。
 
@@ -25,13 +38,13 @@ MID360 ── Ethernet ── S600 Python Driver
 | 雷达固件 | `13.18.2.40` |
 | S600 雷达接收 IP | `192.168.1.50/32`，位于 `eth1` |
 | 专用路由 | `192.168.1.132/32 dev eth1 src 192.168.1.50` |
-| S600 源码目录 | `/home/sunrise/mid360_driver` |
+| S600 集成工程入口 | `~/s600_sensors` |
 
-雷达和 Wi-Fi 都使用 192.168.1.x，所以只给雷达添加 `/32` 主机路由。保留 `eth1` 原来的 `192.168.127.10/24`、Wi-Fi 地址和默认路由。**当前地址和路由为运行时配置，S600 重启后需重新执行下面的网络命令。** 没有修改雷达 IP、升级固件或启用开机服务。
+雷达和 Wi-Fi 都使用 192.168.1.x，所以只给雷达添加 `/32` 主机路由。保留 `eth1` 原来的 `192.168.127.10/24`、Wi-Fi 地址和默认路由。集成部署在 `mid360-lidar.service` 每次启动前读取 `sensor_config/mid360.yaml`，恢复雷达接收地址和专用路由。
 
-## PC 直接看点云
+## PC 独占 UDP 采集实验
 
-在本项目目录运行：
+在 S600 停止 `mid360-lidar.service` 后，可从 PC 项目根目录运行独立实验界面。关闭实验界面后在 S600 恢复该服务。
 
 ```bash
 ./启动MID360可视化.sh
@@ -50,18 +63,18 @@ ssh -M -S /tmp/mid360_s600_control -o ControlPersist=3600 \
 
 如已有同名 socket，先用 `ssh -S /tmp/mid360_s600_control -O check sunrise@192.168.1.135` 检查。不要将失效 socket 误认为已登录。PC 所需依赖见 `requirements-pc.txt`，本次 PC 已具备。
 
-## S600 网络检查与重启后的恢复
+## S600 网络检查与手动配置
 
 以下命令在 **S600 SSH 终端**运行：
 
 ```bash
-cd /home/sunrise/mid360_driver
+cd ~/s600_sensors
 # 只读接口、路由与广播发现，不修改网络
 python3 -m mid360_lidar.probe --interface eth1
 
 # 查看拟添加的命令；已有正确配置时为空
 python3 -m mid360_lidar.network
-# 重启后恢复本台雷达的接收地址和主机路由
+# 仅手动部署时，按上一步计划恢复本台雷达的接收地址和专用路由
 sudo python3 -m mid360_lidar.network --apply
 
 ip route get 192.168.1.132
@@ -71,10 +84,10 @@ ip route get 192.168.1.132
 
 ## S600 独立发布 ROS 2
 
-最直接的入口：
+独立运行 ROS 节点前先在 S600 停止 `mid360-lidar.service`。退出手动节点后再恢复服务。
 
 ```bash
-cd /home/sunrise/mid360_driver
+cd ~/s600_sensors
 ./mid360_lidar/run_ros2.sh
 ```
 
@@ -83,11 +96,10 @@ cd /home/sunrise/mid360_driver
 也已提供标准 `ament_python` 包，可加入总装 colcon 工作区：
 
 ```bash
-cd /home/sunrise/mid360_driver
-source /opt/ros/jazzy/setup.bash
+cd ~/s600_sensors
+source s600_sensors/env.sh
 colcon build --base-paths mid360_lidar --packages-select mid360_lidar
 source install/setup.bash
-export ROS_DOMAIN_ID=99 ROS_LOCALHOST_ONLY=1
 ros2 launch mid360_lidar mid360.launch.py
 ```
 
@@ -108,8 +120,8 @@ ros2 launch mid360_lidar mid360.launch.py params_file:=/absolute/path/robot_mid3
 Topic 名在代码中是相对名称，支持 ROS namespace 和 remap。订阅点云/IMU 时使用兼容的 Best Effort QoS。例如：
 
 ```bash
-source /opt/ros/jazzy/setup.bash
-export ROS_DOMAIN_ID=99 ROS_LOCALHOST_ONLY=1
+cd ~/s600_sensors
+source s600_sensors/env.sh
 ros2 topic echo /mid360/imu --once --qos-reliability best_effort
 ros2 topic echo /mid360/diagnostics --once
 ```
@@ -149,11 +161,11 @@ RViz 配置位于 `config/mid360.rviz`，Fixed Frame 为 `mid360_link`。PC 通�
 # PC 协议 / ROS 消息构造测试（本机需有 sensor_msgs Python 包）
 OPENBLAS_NUM_THREADS=1 /usr/bin/python3 -m pytest -q tests/test_mid360.py
 
-# PC 无界面采集，经 SSH；--record 保存完整原始流，约 3 MB/s
+# PC 独占采集实验。在 S600 停止雷达服务后运行，结束后恢复该服务。--record 保存原始流，约 3 MB/s
 python3 -m mid360_lidar.capture --duration 30 --allow-zero-point-crc --record
 
-# 仅部署本模块到 S600，逐文件核对 SHA256
-python3 -m tools.deploy_mid360
+# PC 更新统一工程源码，包括雷达模块，并核对文件哈希
+python3 -m tools.deploy_s600_sensors
 ```
 
 验收证据在项目的 `diagnostics/mid360/`：网络发现、真实原始帧、12 秒原始流、GUI 截图与断开/重连结果，以及 S600 ROS 验收报告。原始 12 秒采集收到 2401728 点和 2402 个 IMU 样本，格式/有效 CRC 错误、内核丢包、SSH 队列丢包计数均为 0；点云零 CRC 包另外计数，不能解释为校验通过。

@@ -34,7 +34,7 @@ WantedBy=multi-user.target
     subprocess.run(["sudo", "-n", "systemctl", "daemon-reload"], check=True)
     subprocess.run(["sudo", "-n", "systemctl", "disable", "--now", "d457-camera.service"], check=True)
     for camera in load_registry():
-        if camera.get("backend") == "uvc":
+        if camera.get("backend", "realsense") != "realsense":
             continue
         subprocess.run(["sudo", "-n", "systemctl", "enable", "--now",
             "realsense-camera@" + camera["alias"] + ".service"], check=True)

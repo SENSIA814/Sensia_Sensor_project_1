@@ -51,10 +51,15 @@ def verify(alias):
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('--output',type=Path,required=True)
-    p.add_argument('cameras',nargs='*',default=['head_d457','chest_d430','chassis_d457']);args=p.parse_args()
+    p.add_argument('cameras',nargs='*');args=p.parse_args()
+    from realsense_multi.config import load_registry
+    registered = {c['alias']: c for c in load_registry() if c.get('backend', 'realsense') == 'realsense'}
+    cameras = args.cameras or list(registered)
+    if not cameras or any(alias not in registered for alias in cameras):
+        p.error('Select a registered RealSense camera for the in-process component check')
     rclpy.init()
     try:
-        results={alias:verify(alias) for alias in args.cameras}
+        results={alias:verify(alias) for alias in cameras}
         result=dict(passed=True,cameras=results);args.output.write_text(json.dumps(result,indent=2));print(json.dumps(result))
     finally:rclpy.shutdown()
 

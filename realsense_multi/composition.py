@@ -10,6 +10,8 @@ INDEX=ROOT/'d457_camera/native/build/install/share/ament_index/resource_index/rc
 
 
 def enabled(camera, directory=STATE, index=INDEX):
+    if camera.get('backend','realsense') != 'realsense':
+        return False,''
     path=Path(directory)/'preview_composition.json'
     config=json.loads(path.read_text()) if path.exists() else {}
     mode=os.environ.get('S600_CAMERA_COMPOSITION','configured')

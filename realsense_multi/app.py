@@ -7,7 +7,7 @@ import time
 from PyQt5 import QtCore, QtWidgets
 from d457_camera.app import STYLE, Window as CameraWindow, ImageView
 from d457_camera.transport import ssh_args
-from .config import validate
+from .config import binding_id, validate
 from s600_sensors.panel import Monitor
 
 
@@ -88,29 +88,41 @@ class Window(QtWidgets.QMainWindow):
             cameras = validate(json.loads(bytes(self.job.readAllStandardOutput()))["cameras"])
             if not cameras:
                 raise ValueError("S600 没有已登记的相机，请运行 realsense_multi.discover")
-            for camera in cameras:
+            active_aliases = {c["alias"] for c in cameras}
+            retired = {(p.camera.get("backend", "realsense"), binding_id(p.camera)): p
+                       for alias, p in self.panes.items() if alias not in active_aliases}
+            for slot, camera in enumerate(cameras):
                 alias = camera["alias"]
-                if alias in self.panes:
-                    pane = self.panes[alias]
-                    changed = any(pane.camera.get(k)!=camera.get(k) for k in
-                        ("serial","device_path","display_name","model"))
-                    if changed:
-                        if pane.worker and pane.worker.isRunning():
-                            pane.worker.stop_event.set()
-                            if not pane.worker.wait(8000):
-                                raise RuntimeError("旧相机预览尚未退出，请稍后重新读取")
-                        pane.camera = camera
-                        pane.display_name = camera.get("display_name",alias)
-                        pane.images, pane.state, pane.hello = {}, {}, {}
-                        self.card_labels[alias].setText(self.card_title(camera))
-                    if not pane.worker or not pane.worker.isRunning():
-                        pane.toggle()
+                old = self.panes.get(alias)
+                if old is None:
+                    old = retired.get((camera.get("backend", "realsense"), binding_id(camera)))
+                if old and all(old.camera.get(key) == camera.get(key) for key in
+                        ("backend", "serial", "device_path", "display_name", "model", "namespace", "capabilities")):
+                    if not old.worker or not old.worker.isRunning():
+                        old.toggle()
                     continue
-                options = argparse.Namespace(host=self.args.host, user=self.args.user, connect=True,
+                index = self.tabs.count()
+                was_selected = False
+                if old:
+                    if old.worker and old.worker.isRunning():
+                        old.worker.stop_event.set()
+                        if not old.worker.wait(8000):
+                            raise RuntimeError("旧相机预览尚未退出，请稍后重新读取")
+                    index = self.tabs.indexOf(old)
+                    was_selected = self.tabs.currentWidget() is old
+                    previous_card = self.card_labels.pop(old.alias).parentWidget()
+                    del self.cards[old.alias], self.panes[old.alias]
+                    self.overview.removeWidget(previous_card)
+                    previous_card.deleteLater()
+                    self.tabs.removeTab(index)
+                    old.deleteLater()
+                options = argparse.Namespace(host=self.args.host, user=self.args.user, connect=False,
                     screenshot=None, screenshot_after=20., quit_after=0., camera=camera,preview_managed=True)
                 pane = CameraWindow(options)
                 self.panes[alias] = pane
-                index = self.tabs.addTab(pane, camera.get("display_name", alias))
+                self.tabs.insertTab(index, pane, camera.get("display_name", alias))
+                if was_selected:
+                    self.tabs.setCurrentWidget(pane)
                 card = QtWidgets.QFrame()
                 card.setObjectName("card")
                 v = QtWidgets.QVBoxLayout(card)
@@ -128,11 +140,12 @@ class Window(QtWidgets.QMainWindow):
                 supported = " / ".join(k.upper() for k, value in caps.items() if value)
                 v.addWidget(QtWidgets.QLabel(supported))
                 button = QtWidgets.QPushButton("查看此相机 / 参数调试")
-                button.clicked.connect(lambda _, i=index: self.tabs.setCurrentIndex(i))
+                button.clicked.connect(lambda _, page=pane: self.tabs.setCurrentWidget(page))
                 v.addWidget(button)
-                n = len(self.cards)
-                self.overview.addWidget(card, n // 4, n % 4)
+                self.overview.addWidget(card, slot // 4, slot % 4)
                 self.cards[alias] = (video, details)
+                pane.set_preview_active(self.tabs.currentWidget() is pane)
+                pane.toggle()
             self.place_sensor_cards()
             self.update_preview_selection()
             self.sensors.start()
@@ -148,6 +161,8 @@ class Window(QtWidgets.QMainWindow):
             pci = path.split("pci-")[-1].split("-usb-")[0]
             port = path.split("-usb-")[-1].removesuffix("-video-index0")
             identity = "PCI " + pci + " · USB " + port
+        elif camera.get("backend") == "oak":
+            identity = "MXID " + camera["serial"]
         return camera.get("display_name",camera["alias"]) + "\n" + identity
 
     def update_preview_selection(self,*_):
@@ -173,7 +188,7 @@ class Window(QtWidgets.QMainWindow):
             video.update()
             rates = pane.state.get("rates", {})
             fps = rates.get(pane.prefix + suffix, {}).get("hz", 0.) if active else 0.
-            usb = pane.hello.get("inventory", {}).get("device", {}).get("camera_info.usb_type_descriptor", "—")
+            usb = pane.usb_speed()
             link = f"USB {usb}" if active else f"USB —（上次 {usb}）"
             details.setText(("● 实时" if active else "● 等待 / 离线") + f"   {fps:.1f} FPS   {link}\n" + pane.camera["namespace"])
             details.setStyleSheet("color:" + ("#62d9bb" if active else "#edac70"))

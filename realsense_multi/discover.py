@@ -10,7 +10,7 @@ from .identities import named_camera
 
 def main():
     cameras = load_registry() if (STATE / "cameras.json").exists() else []
-    known = {c["serial"]: c for c in cameras if c.get("backend") != "uvc"}
+    known = {c["serial"]: c for c in cameras if c.get("backend", "realsense") == "realsense"}
     attached = []
     for device in rs.context().query_devices():
         serial = device.get_info(rs.camera_info.serial_number)
@@ -31,7 +31,13 @@ def main():
                 alias = model_id + "_" + serial
             camera = {"alias": alias, "serial": serial, "model": model,
                 "namespace": "/camera/" + alias, "capabilities": hardware_caps}
-            camera = named_camera(camera, sdk_model=model)
+            proposed = named_camera(camera, sdk_model=model)
+            if any(c["alias"] == proposed["alias"] for c in cameras):
+                # This role can already be occupied by replacement hardware.
+                camera.update(mount_override=True, display_name=model + " " + serial[-6:])
+                camera = named_camera(camera, sdk_model=model)
+            else:
+                camera = proposed
             validate(cameras + [camera])
             cameras.append(camera)
             known[serial] = camera

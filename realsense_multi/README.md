@@ -1,45 +1,43 @@
-# S600 多相机工作台 · RealSense + Wrist RGB
+# S600 五相机工作台 · RealSense、OAK-D Pro AF 与腕部 RGB
+
+**2026-12-02 接线更新**　底盘已换为 OAK-D Pro AF，板端使用 `python3 -m oak_camera.client --camera chassis_oak_d_pro`，ROS 2 话题前缀为 `/camera/chassis_oak_d_pro/`。原底盘 RealSense 已移至 `head_d457`。11 月 30 日和 12 月 1 日的验收记录对应更换前的接线。当前配置、话题和维护命令见 [OAK 板端接口](../oak_camera/README.md)。
 
 文中的 `diagnostics/` 路径是运行工具时使用的本机输出目录。实机历史记录和现场影像保存在采集端，仓库提供源码、测试和复现实验的命令。
 
 > 五相机界面现已扩展为统一传感器工作台，加入 N300 PRO 与 MID360。启动原脚本即可进入，详见 [统一 Python / ROS 2 接口说明](../s600_sensors/README.md)。下文相机接口与配置继续有效。
 
-S600 独立采集、PC 暗色远程监看、每台相机单独的 Python 对象与 ROS 2 命名空间。已部署到 `sunrise@192.168.1.135`，板端目录为 `/home/sunrise/d457_driver`。
+S600 独立采集、PC 暗色远程监看、每台相机单独的 Python 对象与 ROS 2 命名空间。已部署到 `sunrise@192.168.1.135`，板端工程入口为 `~/s600_sensors`。
 
 ## 当前设备与数据
 
-2026-11-30 实机验证：
+截至 2026-12-02，S600 登记五台相机。下表为当日实机连接和启用的采集档位。
 
-| 相机别名 | 序列号 | 当前连接 | 采集模式 | 传感器 |
-|---|---|---|---|---|
-| `head_d457` · Head D457（头部） | `234222303969` | USB 3.2，已恢复实测 | RGB 640×480 @ 60；深度 / 双红外 @ 30 FPS | RGB、深度、双红外、彩色点云、陀螺仪、加速度计 |
-| `chest_d430` · Chest D430（胸口） | `143322073322` | USB 3.2 | 深度 / 双红外 640×480 @ 30 FPS | 深度、双红外、无 RGB 纹理点云 |
-| `chassis_d457` · Chassis D457（底盘） | `235422300386` | USB 3.2 | RGB 640×480 @ 60；深度 / 双红外 @ 30 FPS | RGB、深度、双红外、彩色点云、陀螺仪、加速度计 |
-| `left_wrist_rgb` · Left Wrist RGB（左腕） | 无唯一序列号，绑定 USB 物理端口 | USB 2.0 | MJPEG 1280×720 @ 60，发布 RGB8 | RGB、V4L2 画面参数 |
-| `right_wrist_rgb` · Right Wrist RGB（右腕） | 无唯一序列号，绑定 USB 物理端口 | USB 2.0，独立控制器 | MJPEG 1280×720 @ 60，发布 RGB8 | RGB、V4L2 画面参数 |
+| 相机别名 | 绑定方式 | 连接与采集档位 |
+|---|---|---|
+| `head_d457` | 原底盘 RealSense，序列号尾号 0386，SDK 报告 D455 | USB 2。RGB 424×240，深度和左红外 480×270，均为 15 Hz。此档位启用 `infra1`，关闭 `infra2` |
+| `chest_d430` | RealSense D430 序列号 | USB 3。深度与双红外 640×480，30 Hz |
+| `chassis_oak_d_pro` | OAK-D Pro AF 的 DepthAI MXID | USB SuperSpeed。RGB 640×360，60 Hz。原生深度和双目校正灰度 640×400，30 Hz。对齐深度 640×360，30 Hz |
+| `left_wrist_rgb` | 左腕 USB 物理端口 | USB 2。MJPEG 1280×720，60 Hz |
+| `right_wrist_rgb` | 右腕 USB 物理端口 | USB 2。MJPEG 1280×720，60 Hz |
 
 腕部相机均枚举为 DECXIN（`0c45:64ab`），不提供唯一序列号。左右关系通过遮挡左腕镜头实测确认。它们使用 `/dev/v4l/by-path/…-video-index0` 绑定端口，不使用会随插拔变化的 `/dev/videoN`，也不使用重复的 `/dev/v4l/by-id` 链接。
 
-头部和底盘两台物理相机均为 D457；SDK 在 USB 下将它们枚举为 D455。上位机使用物理型号 D457，原始枚举名称保留在 `sdk_model` 和设备信息页。名称固定按序列号绑定，与 USB 插口和发现顺序无关。
-
-底盘 D457 的现场测试确认插头方向会影响这组连接的 USB 协商；2026-11-30 17:37 已再次恢复 USB 3.2 / 5000 Mb/s，并实测通过 RGB 640×480 @ 60 FPS 档位、深度和双红外 @ 30 FPS。请保持已验证成功的插头方向。
-
-每台相机的启动目标独立保存。如果再次连接成 USB 2，重启该相机后会生成低带宽配置并标明降档；恢复 USB 3 后，再点击「重启此相机」重新检测并应用保存的目标。USB 2 模式未提供 D457 右红外流。参数表会定期刷新，以反映驱动重启后的实际值。
+2026-11-30 的历史测试中，原底盘 RealSense 曾通过 USB 3.2 输出 RGB 640×480 @ 60 Hz、深度和双红外 @ 30 Hz。移到头部后按上表的 USB 2 档位运行。RealSense 重启时会根据协商速率选择档位，PC 设备信息页可以查看启动目标和实际启用的流。
 
 D430 的实际 SDK 清单没有 RGB 或 IMU；这也与 [Intel D430 规格](https://www.intel.com/content/www/us/en/products/sku/98320/intel-realsense-depth-module-d430/specifications.html)一致。
 
 ## PC 上位机
 
-打开桌面 **RealSense S600 多相机工作台**，或执行：
+打开桌面 **S600 传感器工作台**，或执行：
 
 ```bash
 # 在 PC 克隆的仓库根目录执行
-./启动RealSense多相机工作台.sh
+./启动S600传感器工作台.sh
 ```
 
-原「D457 S600 相机工作台」启动脚本也已转到多相机界面。
+原 RealSense 多相机和 D457 启动脚本也会进入统一工作台。
 
-- 「全部相机」显示五台相机；Intel 详情页查看 RGB、深度、左右红外、点云、对齐深度、IMU 曲线。腕部详情页只显示实际支持的 RGB、设备状态和参数。
+- 「全部传感器」显示五台相机、N300 PRO 与 MID360。相机详情页按启用档位显示 RGB、深度、左右红外或校正灰度、点云、对齐深度及 IMU 曲线。腕部详情页只显示实际支持的 RGB、设备状态和参数。
 - 「设备与全部信息」包含帧元数据、温度诊断、内外参、TF、固件版本、完整 SDK 档位及启动前选项快照。
 - 「参数调试」读取本机参数、范围及只读属性；勾选保存后写入**当前相机**的启动配置。
 - 启动、停止、重启只操作当前相机。关闭 PC 窗口不会停止 S600 上的采集。
@@ -59,12 +57,12 @@ ssh -M -S /tmp/d457_s600_control -o ControlPersist=4h \
 先在 **S600** 终端加载环境：
 
 ```bash
-cd /home/sunrise/d457_driver
-source d457_camera/env.sh
+cd ~/s600_sensors
+source s600_sensors/env.sh
 python3 -m realsense_multi.catalog
-python3 -m realsense_multi.client --camera head_d457
-# 也可按完整序列号选择：
-python3 -m realsense_multi.client --camera 143322073322
+python3 -m realsense_multi.client --camera head_d457 --seconds 5
+python3 -m oak_camera.client --camera chassis_oak_d_pro --seconds 5
+# 可用 catalog 输出的完整序列号或 MXID 代替别名
 ```
 
 同时使用多台相机时，每台一个对象和唯一节点名，交给同一个 executor：
@@ -76,7 +74,7 @@ from realsense_multi.client import CameraClient
 
 rclpy.init()
 cameras = {alias: CameraClient(alias) for alias in
-           ("head_d457", "chest_d430", "chassis_d457", "left_wrist_rgb", "right_wrist_rgb")}
+           ("head_d457", "chest_d430", "chassis_oak_d_pro", "left_wrist_rgb", "right_wrist_rgb")}
 executor = SingleThreadedExecutor()
 for camera in cameras.values():
     executor.add_node(camera)
@@ -109,8 +107,8 @@ finally:
 | 相机 | ROS 节点 / Topic 前缀 | 独立 systemd 服务 |
 |---|---|---|
 | Chest D430（胸口） | `/camera/chest_d430` | `realsense-camera@chest_d430.service` |
-| Head D457（头部） | `/camera/head_d457` | `realsense-camera@head_d457.service` |
-| Chassis D457（底盘） | `/camera/chassis_d457` | `realsense-camera@chassis_d457.service` |
+| 头部 RealSense（SDK D455） | `/camera/head_d457` | `realsense-camera@head_d457.service` |
+| Chassis OAK-D Pro AF（底盘） | `/camera/chassis_oak_d_pro` | `oak-camera@chassis_oak_d_pro.service` |
 | Left Wrist RGB（左腕） | `/camera/left_wrist_rgb` | `uvc-camera@left_wrist_rgb.service` |
 | Right Wrist RGB（右腕） | `/camera/right_wrist_rgb` | `uvc-camera@right_wrist_rgb.service` |
 
@@ -131,11 +129,11 @@ finally:
 只发布硬件与当前配置支持的数据。D430 的点云沿用官方 `/depth/color/points` 话题名，但没有 RGB 纹理。`/tf_static`、`/diagnostics` 是 ROS 共享话题；每台设备的 frame ID 使用自己的别名前缀，Python 客户端和 PC 桥接器会过滤归属。相机间的安装外参没有自动标定，三路点云不做跨相机融合。
 
 ```bash
-source /home/sunrise/d457_driver/d457_camera/env.sh
+cd ~/s600_sensors
+source s600_sensors/env.sh
 ros2 topic list | grep '^/camera/head_d457/'
-ros2 topic hz /camera/head_d457/color/image_raw
 ros2 param get /camera/head_d457 serial_no
-sudo systemctl restart realsense-camera@head_d457.service
+ros2 topic hz /camera/head_d457/color/image_raw   # Ctrl+C 结束
 ```
 
 命名空间与序列号绑定遵循 [官方 realsense-ros 多相机方式](https://github.com/realsenseai/realsense-ros)。本工程把各节点拆为独立服务，便于分别恢复与调试。
@@ -155,11 +153,11 @@ sudo systemctl restart realsense-camera@head_d457.service
 在 **S600** 上运行：
 
 ```bash
-cd /home/sunrise/d457_driver
-source d457_camera/env.sh
-python3 -m realsense_multi.client --camera left_wrist_rgb
-ros2 topic hz /camera/right_wrist_rgb/color/image_raw
+cd ~/s600_sensors
+source s600_sensors/env.sh
+python3 -m realsense_multi.client --camera left_wrist_rgb --seconds 5
 ros2 param list /camera/left_wrist_rgb
+ros2 topic hz /camera/right_wrist_rgb/color/image_raw   # Ctrl+C 结束
 ```
 
 Python 中通过 `CameraClient("left_wrist_rgb")` 和 `CameraClient("right_wrist_rgb")` 分别取图；调用 `poll()` 后，`image()` 返回独立的 RGB NumPy 数组。多台对象同时使用时采用上面的 executor 示例。OpenCV 显示前转换 `cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)`。
@@ -202,22 +200,24 @@ python3 -m uvc_camera.rebind --camera left_wrist_rgb \
 
 ## 配置、部署与验证
 
-板端 `realsense_config/cameras.json` 保存硬件与别名的一一对应：Intel 使用序列号，UVC 使用 USB 物理端口；每个别名目录包含：
+板端 `realsense_config/cameras.json` 保存硬件与别名的一一对应：RealSense 使用序列号，OAK 使用 MXID，UVC 使用 USB 物理端口；每个别名目录包含：
 
 - `camera.yaml`：用户保存的启动目标；普通部署不会覆盖。
 - `runtime.yaml`：Intel 按当前 USB 能力生成的实际配置。
-- `inventory.json`：Intel SDK 能力与标定清单，或 UVC 的格式、控制参数及 USB 信息。
+- `inventory.json`：对应后端的设备清单，包括 RealSense 能力与标定、OAK 的 EEPROM 和传感器信息，或 UVC 的格式及控制参数。
 - `status.json`：实际配置、USB 模式及降档原因。
 
-英文代码名统一采用 `位置_型号` 的小写格式；上位机显示 Head D457、Chest D430、Chassis D457。新的 ROS 话题和 TF 使用这些代码名，旧的编号别名已停用。
+相机的 ROS 节点、话题和 TF 都使用当前设备别名。底盘的 ROS 节点名为 `/camera/chassis_oak_d_pro`，深度帧名为 `chassis_oak_d_pro_depth_optical_frame`。
 
 五个服务均已设置开机启动，旧 `d457-camera.service` 已停用以避免重复占用相机。Intel 驱动使用官方 native V4L2/HID 后端；Python 绑定、udev 规则和 IMU 内核模块沿用已验证的 S600 安装。腕部使用独立 UVC Python 驱动。此次部署属于采集程序与 ROS 接口配置，没有刷写相机硬件固件。
 
 PC 更新代码：`python3 -m tools.deploy_s600_sensors`。新增相机时，在 S600 加载环境后运行 `python3 -m realsense_multi.discover`，再执行 `python3 -m realsense_multi.install_services`，之后重新读取上位机清单。
 
-以上 discovery 仅枚举 Intel，并保留已登记 UVC。UVC 通过 `uvc_camera.register` 显式登记别名与端口，服务安装命令为 `python3 -m uvc_camera.install_services`。代码更新后分别重启需要更新的服务；PC 退出再打开工作台。
+以上 discovery 仅枚举 Intel，并保留已登记的 OAK 和 UVC。UVC 通过 `uvc_camera.register` 显式登记别名与端口，服务安装命令为 `python3 -m uvc_camera.install_services`。代码更新后分别重启需要更新的服务；PC 退出再打开工作台。
 
-已完成的验证保存在 PC `diagnostics/realsense_multi/`，更名前的报告保留当时的编号别名：
+### 更换底盘前的历史验证
+
+以下为更换底盘 OAK 之前的 RealSense 验收，文件在采集端的 `diagnostics/realsense_multi/`。
 
 - `five_cameras_final.json`：五路并发全部通过，左右腕部 1280×720 RGB 接收约 59.9 / 58.9 FPS；三台 Intel 的图像、点云、IMU（有硬件者）、参数服务及独立 TF 均通过。
 - `five_service_audit.json`：五个独立服务均 active / enabled，固定绑定、命名空间和默认启动参数已核对。

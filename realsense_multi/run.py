@@ -13,6 +13,8 @@ def main():
     parser.add_argument("camera")
     args = parser.parse_args()
     camera = resolve(args.camera)
+    if camera.get("backend", "realsense") != "realsense":
+        raise ValueError("This service only owns RealSense devices: " + camera["alias"])
     paths = camera_paths(camera)
     from d457_camera.probe import inventory
     while True:

@@ -23,7 +23,7 @@ from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy
 from rosidl_runtime_py.utilities import get_message
 from rosidl_runtime_py.convert import message_to_ordereddict
 from .wire import packet, image_array, cloud_array
-from .preview_policy import MODES, wants_topic
+from .preview_policy import MODES, supports_cloud, wants_topic
 from .preview_encoder import PreviewEncoder
 from .preview_budget import PreviewBudget
 from .native_receiver import create_receiver, KINDS
@@ -128,7 +128,7 @@ class Bridge(Node):
         # The compressed transport represents its existing logical image topic;
         # never subscribe to it twice in "all" mode or render a duplicate card.
         if kind=='sensor_msgs/msg/CompressedImage': return False
-        if self.cloud_backend=='pc' and self.capabilities.get('depth'):
+        if self.cloud_backend=='pc' and supports_cloud(self.capabilities):
             if name==self.prefix+'depth/color/points':return False
             if name==self.prefix+'depth/image_rect_raw' and self.preview_mode in ('cloud','all'):return True
         return wants_topic(name,kind,self.prefix,self.preview_mode,self.capabilities)
@@ -146,8 +146,11 @@ class Bridge(Node):
             msg.transforms=[t for t in msg.transforms if t.child_frame_id.startswith(self.alias+"_")]
             if not msg.transforms: return
         if name=="/diagnostics":
-            msg.status=[s for s in msg.status if self.hardware_id==s.hardware_id or
-                        self.logger_name in s.name or self.alias+":" in s.name]
+            if self.camera and self.camera.get("backend")=="oak":
+                msg.status=[s for s in msg.status if self.hardware_id==s.hardware_id]
+            else:
+                msg.status=[s for s in msg.status if self.hardware_id==s.hardware_id or
+                            self.logger_name in s.name or self.alias+":" in s.name]
             if not msg.status: return
         with self.lock:
             self.counts[name]+=1;self.rates[name].append(now)

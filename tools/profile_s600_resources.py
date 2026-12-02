@@ -15,9 +15,8 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 seconds, interval, label = float(sys.argv[1]), float(sys.argv[2]), sys.argv[3]
-units = ['n300-imu.service', 'mid360-lidar.service'] + [
-    'realsense-camera@'+x+'.service' for x in ['head_d457','chest_d430','chassis_d457']
-] + ['uvc-camera@'+x+'.service' for x in ['left_wrist_rgb','right_wrist_rgb']]
+from s600_sensors.installation import capture_units
+units = capture_units()
 ticks = os.sysconf('SC_CLK_TCK')
 page_kib = os.sysconf('SC_PAGE_SIZE') / 1024
 names = {}
@@ -56,7 +55,7 @@ def snapshot():
             if key not in names:
                 comm = stat[stat.find('(')+1:end]
                 args = (directory/'cmdline').read_bytes().replace(bytes([0]),b' ').decode(errors='replace')
-                relevant = any(x in args for x in ('d457_camera','realsense','uvc_camera','n300_imu','mid360_lidar','s600_sensors'))
+                relevant = any(x in args for x in ('d457_camera','realsense','uvc_camera','oak_camera','n300_imu','mid360_lidar','s600_sensors'))
                 groups = read(directory/'cgroup').splitlines()
                 unit = next((u for u,cfg in initial_services.items()
                     if any(line.split(':',2)[-1] == cfg['ControlGroup'] for line in groups)), None)
@@ -195,7 +194,7 @@ def main():
     args = parser.parse_args()
     if args.seconds < 2 or args.interval < .5 or args.interval > args.seconds:
         parser.error('Require seconds >= 2 and .5 <= interval <= seconds')
-    command = 'python3 - '+shlex.join([str(args.seconds),str(args.interval),args.label])
+    command = 'cd "$HOME/d457_driver" && python3 - '+shlex.join([str(args.seconds),str(args.interval),args.label])
     result = subprocess.run(ssh_args()+[command],input=REMOTE,text=True,stdout=subprocess.PIPE,
                             timeout=args.seconds+30,check=True)
     payload = json.loads(result.stdout)

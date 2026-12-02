@@ -11,23 +11,32 @@ from tf2_msgs.msg import TFMessage
 from diagnostic_msgs.msg import DiagnosticArray
 from d457_camera.wire import image_array, cloud_array
 from .config import resolve, binding_id
+from .streams import STREAM_TOPICS, supports
 
 
 class CameraClient(Node):
+    backend = None
+
     def __init__(self, camera, streams=None):
         self.camera = resolve(camera)
+        if self.backend is not None and self.camera.get("backend", "realsense") != self.backend:
+            raise ValueError(f"{camera} is not a registered {self.backend} camera")
         self.selected_streams = None if streams is None else frozenset(streams)
         super().__init__(self.camera["alias"] + "_python_" + uuid.uuid4().hex[:8])
         self.prefix = self.camera["namespace"] + "/"
         self.latest, self.sequences, self.subscriptions_by_topic = {}, {}, {}
         self.received = {}
-        topics = {"color/image_raw": Image, "depth/image_rect_raw": Image,
-            "infra1/image_rect_raw": Image, "infra2/image_rect_raw": Image,
-            "aligned_depth_to_color/image_raw": Image, "depth/color/points": PointCloud2,
-            "gyro/sample": Imu, "accel/sample": Imu, "imu": Imu,
-            "color/camera_info": CameraInfo, "depth/camera_info": CameraInfo}
-        if self.camera.get("backend") == "uvc":
-            topics = {"color/image_raw": Image, "color/camera_info": CameraInfo}
+        topics = {}
+        for stream, topic in STREAM_TOPICS.items():
+            if not supports(self.camera, stream):
+                continue
+            if stream in ('gyro', 'accel', 'imu'):
+                topics[topic] = Imu
+            elif stream == 'pointcloud':
+                topics[topic] = PointCloud2
+            else:
+                topics[topic] = Image
+                topics[topic.rsplit('/', 1)[0] + '/camera_info'] = CameraInfo
         for name, cls in topics.items():
             self._subscribe(name, cls)
         self.create_timer(2., self.discover)
@@ -44,8 +53,10 @@ class CameraClient(Node):
             self._receive("tf_static", msg)
 
     def _health(self, msg):
-        msg.status = [s for s in msg.status if s.hardware_id == binding_id(self.camera) or
-            self.camera["alias"] + ":" in s.name]
+        identity = binding_id(self.camera)
+        alias_match = self.camera.get('backend', 'realsense') == 'realsense'
+        msg.status = [s for s in msg.status if s.hardware_id == identity or
+                      (alias_match and self.camera["alias"] + ":" in s.name)]
         if msg.status:
             self._receive("diagnostics", msg)
 
@@ -55,7 +66,10 @@ class CameraClient(Node):
         if suffix in self.subscriptions_by_topic:
             return
         qos = qos_profile_sensor_data
-        if suffix.endswith("imu_info") or suffix.startswith("extrinsics/"):
+        if cls is Imu and self.camera.get("backend") == "oak":
+            # DepthAI transfers bursts of IMU reports in each hardware packet.
+            qos = QoSProfile(depth=64, reliability=ReliabilityPolicy.BEST_EFFORT)
+        elif suffix.endswith("imu_info") or suffix.startswith("extrinsics/"):
             qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                 durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.subscriptions_by_topic[suffix] = self.create_subscription(cls, self.prefix + suffix,
@@ -87,15 +101,16 @@ class CameraClient(Node):
         return cloud_array(self.latest["depth/color/points"], max_points)
 
 
-def main():
+def main(client_type=CameraClient, default_camera=None):
     parser = argparse.ArgumentParser()
-    parser.add_argument("--camera", required=True)
+    parser.add_argument("--camera", required=default_camera is None, default=default_camera)
     parser.add_argument("--seconds", type=float, default=0)
     args = parser.parse_args()
     rclpy.init()
-    camera = CameraClient(args.camera)
+    camera = None
     start = last = time.monotonic()
     try:
+        camera = client_type(args.camera)
         while rclpy.ok() and (not args.seconds or time.monotonic() - start < args.seconds):
             camera.poll(.05)
             if time.monotonic() - last > 1:
@@ -104,7 +119,8 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
-        camera.destroy_node()
+        if camera is not None:
+            camera.destroy_node()
         rclpy.shutdown()
 
 

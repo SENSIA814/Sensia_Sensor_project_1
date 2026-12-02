@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="530" viewBox="0 0 1200 530" role="img" aria-labelledby="title desc" lang="zh-CN">
   <title id="title">S600 传感器工作台 · 数据流</title>
-  <desc id="desc">两台 D457、一台 D430 和两台腕部 RGB 相机，加上 N300 PRO 惯导和 MID360 激光雷达，在 S600 上采集。板端应用通过 Python 和 ROS 2 使用数据，PC 通过 SSH 远程预览和调试。</desc>
+  <desc id="desc">头部 RealSense、胸部 D430、底盘 OAK-D Pro AF 和两台腕部 RGB 相机，加上 N300 PRO 惯导和 MID360 激光雷达，在 S600 上采集。板端应用通过 Python 和 ROS 2 使用数据，PC 通过 SSH 远程预览和调试。</desc>
   <rect width="1200" height="530" rx="18" fill="#101c29"/>
   <g font-family="Inter, Segoe UI, Noto Sans CJK SC, PingFang SC, Microsoft YaHei, sans-serif">
     <g id="heading">
@@ -19,7 +19,8 @@
       <text x="134" y="427">MID360</text>
     </g>
     <g id="source-details" fill="#b7cbd5" font-size="26">
-      <text x="134" y="232">深度 ×3 · 腕部 RGB ×2</text>
+      <text x="134" y="225" font-size="23">头胸 RealSense · 底盘 OAK</text>
+      <text x="134" y="254" font-size="23">左右腕 RGB</text>
       <text x="134" y="351">惯性测量</text>
       <text x="134" y="470">激光点云</text>
     </g>

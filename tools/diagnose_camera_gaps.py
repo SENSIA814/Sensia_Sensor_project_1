@@ -8,17 +8,24 @@ import time
 def main():
     import rclpy
     from realsense_multi.client import CameraClient
+    from realsense_multi.config import resolve
+    from realsense_multi.streams import acquisition_rates, active_config
     from s600_sensors.continuity import Continuity
     parser = argparse.ArgumentParser()
-    parser.add_argument('--camera', default='chassis_d457')
+    parser.add_argument('--camera', default='chassis_oak_d_pro')
     parser.add_argument('--seconds', type=float, default=180)
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     rclpy.init()
-    streams = tuple(name+'/'+suffix for name in ('depth', 'infra1', 'infra2')
-                    for suffix in ('image_rect_raw', 'metadata'))
-    node = CameraClient(args.camera, streams=streams)
-    stats = {name: Continuity(.5, 30) for name in streams}
+    camera = resolve(args.camera)
+    rates = acquisition_rates(camera, active_config(camera))
+    names = {key: hz for key, hz in rates.items() if key.endswith('/image_rect_raw')}
+    if not names:
+        parser.error('The selected camera does not provide depth or stereo images')
+    if camera.get('backend', 'realsense') == 'realsense':
+        names.update({key.replace('image_rect_raw', 'metadata'): hz for key, hz in names.items()})
+    node = CameraClient(args.camera, streams=names)
+    stats = {name: Continuity(.5, hz) for name, hz in names.items()}
     metadata = {}
     warm = time.monotonic()
     last_save = warm

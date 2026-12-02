@@ -40,6 +40,15 @@ def test_pages_request_distinct_streams_and_depth_only_camera_has_no_color():
     with pytest.raises(ValueError):preview_streams('execute',CAPS)
 
 
+def test_optional_registered_streams_control_preview_selection():
+    caps=dict(CAPS, pointcloud=False, aligned_depth=False, combined_imu=False)
+    for mode in ("cloud", "aligned"):
+        assert preview_streams(mode,caps)=={"color/image_raw"}
+    assert preview_streams("imu",caps)=={"color/image_raw","gyro/sample","accel/sample"}
+    caps["pointcloud"]=True
+    assert preview_streams("cloud",caps,cloud_backend="pc")=={"color/image_raw","depth/image_rect_raw"}
+
+
 def test_lossless_depth_does_not_use_jpu_or_lose_u16_values():
     source=np.array([[0,1,255,256,1024,65535],[19,40000,5000,999,230,8]],dtype='>u2')
     encoder=PreviewEncoder('jpu')

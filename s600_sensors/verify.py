@@ -6,6 +6,8 @@ import time
 import numpy as np
 from .client import SensorSuite, N300Client
 from .messages import diagnostic_level
+from .installation import installed_cameras
+from realsense_multi.streams import acquisition_rates, active_config
 
 
 def main():
@@ -14,7 +16,7 @@ def main():
     parser.add_argument("--output", default="sensor_validation.json")
     parser.add_argument("--no-cameras", action="store_true")
     args = parser.parse_args()
-    aliases = () if args.no_cameras else ("head_d457", "chest_d430", "chassis_d457", "left_wrist_rgb", "right_wrist_rgb")
+    aliases = () if args.no_cameras else tuple(camera["alias"] for camera in installed_cameras())
     result = dict(checks={}, rates={}, cameras={})
     with SensorSuite(cameras=aliases) as suite:
         second = N300Client(selected=("imu_raw",))
@@ -92,13 +94,17 @@ def main():
                 result["n300_"+label+"_counter_deltas"] = delta
                 checks["n300_"+label+"_no_new_drops"] = bool(before and after) and all(v == 0 for v in delta.values())
             for alias, client in suite.cameras.items():
-                image_key = "color/image_raw" if client.camera["capabilities"].get("color") else "depth/image_rect_raw"
+                expected_rates = acquisition_rates(client.camera, active_config(client.camera))
+                image_key = "color/image_raw" if "color/image_raw" in expected_rates else "depth/image_rect_raw"
                 rate = (client.sequences.get(image_key, 0)-initial[client.get_name()].get(image_key, 0))/elapsed
-                row = dict(hz=rate, sequences=dict(client.sequences))
-                if image_key in client.latest:
+                expected = expected_rates.get(image_key)
+                row = dict(hz=rate, expected_hz=expected, topic=image_key, serial=client.camera["serial"],
+                           backend=client.camera.get("backend", "realsense"), sequences=dict(client.sequences))
+                if expected and image_key in client.latest:
                     image = client.image(image_key)
                     row.update(shape=list(image.shape), dtype=str(image.dtype), frame=client.latest[image_key].header.frame_id)
-                    checks[alias] = rate > 20 and row["frame"].startswith(alias+"_")
+                    checks[alias] = (rate >= .70 * expected and client.fresh(image_key, max_age=max(.5, 2.5 / expected))
+                                     and row["frame"].startswith(alias+"_"))
                 else:
                     checks[alias] = False
                 result["cameras"][alias] = row

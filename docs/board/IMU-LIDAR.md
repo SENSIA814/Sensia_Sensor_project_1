@@ -4,11 +4,11 @@
 
 ## 先看数据
 
-在 S600 的终端加载与服务相同的 Jazzy 环境。默认部署目录为 `~/d457_driver`，ROS 域为 99。以下命令只读，`hz` 运行到按 Ctrl+C 为止。
+在 S600 的终端加载与服务相同的 Jazzy 环境。统一板端入口为 `~/s600_sensors`，ROS 域为 99。以下命令只读，`hz` 运行到按 Ctrl+C 为止。
 
 ```bash
-cd ~/d457_driver
-source d457_camera/env.sh
+cd ~/s600_sensors
+source s600_sensors/env.sh
 systemctl is-active n300-imu.service mid360-lidar.service
 ros2 node info /n300_driver
 ros2 node info /n300_eskf
@@ -142,10 +142,10 @@ ros2 topic info /mid360/points --verbose
 | `/n300_driver` | `queue_capacity`、`preview_hz` | 默认 2000 个串口样本，允许 16–10000。姿态摘要默认 50 Hz，可设 1–100 Hz，ESKF 仍按全速输入积分 |
 | `/n300_eskf` | `preview_hz`、`input_transport` | 常驻驱动启动滤波子进程时传入预览频率。默认输入为 `binary`，独立滤波节点也支持 `json`。两项均为启动只读 |
 | `/mid360_driver` | `lidar_ip`、`host_ip`、`frame_id`、`imu_frame_id` | 分别指定雷达、S600 专用网口接收地址和两个 ROS 坐标系名 |
-| `/mid360_driver` | `publish_hz`、`drop_zero_points`、`queue_capacity` | 批发布频率 0.5–50 Hz，默认 10 Hz。默认剔除零点。待处理包队列默认 512，允许 16–8192 |
+| `/mid360_driver` | `publish_hz`、`drop_zero_points`、`queue_capacity` | 本项目允许的点云分批发布频率为 0.5–50 Hz，默认 10 Hz。默认剔除零点。待处理包队列默认 512，允许 16–8192 |
 | `/mid360_driver` | `timestamp_mode`、`configure_lidar`、`allow_zero_point_crc` | 默认主机锚定。集成配置在启动时配置雷达运行参数。本台固件需显式允许零点云 CRC，驱动类默认严格校验 |
 
-持久文件为 `~/d457_driver/sensor_config/n300.yaml`、`~/d457_driver/sensor_config/mid360.yaml`，YAML 根键分别是 `n300_driver`、`mid360_driver`。首次安装从各包的 `config/` 初始化，后续保留现场文件。节点在启动时读取采集参数，运行中通过 `ros2 param set` 修改上述采集参数会被拒绝。上位机允许保存 N300 的 `preview_hz`、雷达的 `publish_hz` 和 `drop_zero_points`。保存会生成备份、原子替换配置，并重启对应服务，产生短时采集中断。两个驱动均要求 `use_sim_time=false`。
+持久文件为 `~/s600_sensors/sensor_config/n300.yaml`、`~/s600_sensors/sensor_config/mid360.yaml`，YAML 根键分别是 `n300_driver`、`mid360_driver`。首次安装从各包的 `config/` 初始化，后续保留现场文件。节点在启动时读取采集参数，运行中通过 `ros2 param set` 修改上述采集参数会被拒绝。上位机允许保存 N300 的 `preview_hz`、雷达的 `publish_hz` 和 `drop_zero_points`。保存会生成备份、原子替换配置，并重启对应服务，产生短时采集中断。两个驱动均要求 `use_sim_time=false`。
 
 板端程序也能通过 `s600_sensors.configuration` 使用同一份参数白名单。下面第一条只检查候选值，不写文件。
 

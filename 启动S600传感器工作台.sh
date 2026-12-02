@@ -2,4 +2,4 @@
 set -e
 cd -- "$(dirname -- "$0")"
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=2
-exec /usr/bin/python3 -m realsense_multi.app "$@"
+exec /usr/bin/python3 -m s600_sensors.app "$@"

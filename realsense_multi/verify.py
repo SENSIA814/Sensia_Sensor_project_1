@@ -10,7 +10,8 @@ import cv2
 import numpy as np
 from d457_camera.transport import Transport, ssh_args
 from d457_camera.wire import unpack_zlib
-from .config import validate
+from .config import binding_id, validate
+from .streams import acquisition_rates
 
 
 def check(camera, duration, host, user):
@@ -50,27 +51,35 @@ def check(camera, duration, host, user):
         errors.append(repr(exc))
     finally:
         transport.close()
-    if hello.get("inventory", {}).get("device", {}).get("camera_info.serial_number") != camera["serial"]:
+    backend = camera.get("backend", "realsense")
+    device = hello.get("inventory", {}).get("device", {})
+    serial_field = "mxid" if backend == "oak" else "camera_info.serial_number"
+    if device.get(serial_field) != camera["serial"]:
         errors.append("Inventory serial mismatch")
-    uvc = camera.get("backend") == "uvc"
-    identity_parameter = "device_path" if uvc else "serial_no"
-    identity = camera["device_path"] if uvc else camera["serial"]
-    if state.get("serial") != camera["serial"] or state.get("parameters", {}).get(identity_parameter) != identity:
-        errors.append("ROS parameter serial mismatch")
+    identity_parameter = {"uvc": "device_path", "oak": "mxid", "realsense": "serial_no"}[backend]
+    identity = binding_id(camera)
+    live_params = state.get("parameters", {})
+    if state.get("serial") != camera["serial"] or live_params.get(identity_parameter) != identity:
+        errors.append("ROS parameter hardware identity mismatch: " + identity_parameter)
     params = hello.get("startup", {}).get("active_config", {})
-    for name, suffix in [("color", "color/image_raw"), ("depth", "depth/image_rect_raw"),
-                         ("infra1", "infra1/image_rect_raw"), ("infra2", "infra2/image_rect_raw")]:
-        if params.get("enable_" + name) and counts[camera["namespace"] + "/" + suffix] < 5:
-            errors.append("Missing images: " + name)
-    if camera["capabilities"].get("depth") and (not cloud or cloud.get("points", 0) < 100):
-        errors.append("No usable cloud")
+    try:
+        expected_rates = acquisition_rates(camera, params)
+    except (KeyError, TypeError, ValueError) as exc:
+        errors.append("Invalid active acquisition profile: " + str(exc))
+        expected_rates = {}
     rates = state.get("rates", {})
-    for name, suffix, expected in [("color", "color/image_raw", float(str(params.get("rgb_camera.color_profile", "0,0,0")).split(",")[-1])),
-        ("depth", "depth/image_rect_raw", float(str(params.get("depth_module.depth_profile", "0,0,0")).split(",")[-1])),
-        ("gyro", "gyro/sample", params.get("gyro_fps", 0)), ("accel", "accel/sample", params.get("accel_fps", 0))]:
-        rate = rates.get(camera["namespace"] + "/" + suffix, {})
-        if params.get("enable_" + name) and (rate.get("hz", 0) < expected * .70 or rate.get("age", 999) > 2):
-            errors.append("Low or stale rate: " + name + " " + str(rate.get("hz")))
+    for suffix, expected in expected_rates.items():
+        topic = camera["namespace"] + "/" + suffix
+        if suffix.endswith(("image_raw", "image_rect_raw")) and counts[topic] < 5:
+            errors.append("Missing images: " + suffix)
+        # Derived RealSense streams may publish at their own rate.
+        if backend != "oak" and suffix not in ("color/image_raw", "depth/image_rect_raw", "gyro/sample", "accel/sample"):
+            continue
+        rate = rates.get(topic, {})
+        if rate.get("hz", 0) < expected * .70 or rate.get("age", 999) > 2:
+            errors.append(f"Low or stale rate: {suffix} ({rate.get('hz', 0):g}/{expected:g} Hz)")
+    if "depth/color/points" in expected_rates and cloud.get("points", 0) < 100:
+        errors.append("No usable cloud")
     if any(not f.startswith(camera["alias"] + "_") for f in frames):
         errors.append("Cross-camera frame ID")
     transforms = state.get("details", {}).get("/tf_static", {}).get("transforms", [])
@@ -79,16 +88,27 @@ def check(camera, duration, host, user):
     for t in transforms:
         if not t["child_frame_id"].startswith(camera["alias"] + "_"):
             errors.append("Cross-camera TF")
-    if len(state.get("parameters", {})) < (10 if uvc else 30):
+    if backend == "oak":
+        required_params = ["fps"]
+        if "rgb_fps" in params:
+            required_params.append("rgb_fps")
+        if "imu" in expected_rates or "gyro/sample" in expected_rates or "accel/sample" in expected_rates:
+            required_params.append("imu_hz")
+        for name in required_params:
+            if name not in params or live_params.get(name) != params[name]:
+                errors.append("Missing or inconsistent OAK acquisition parameter: " + name)
+    elif len(live_params) < (10 if backend == "uvc" else 30):
         errors.append("Parameter service unavailable")
-    if uvc:
+    if backend == "uvc":
         rgb = images.get(camera["namespace"] + "/color/image_raw", {})
         if rgb and rgb.get("gray_p99", 255) <= 8:
             errors.append("RGB image is nearly black; check exposure and scene illumination")
-        if hello.get("inventory", {}).get("device", {}).get("binding") != identity:
+        if device.get("binding") != identity:
             errors.append("UVC port mismatch")
-        for status in state.get("details", {}).get("/diagnostics", {}).get("status", []):
-            if status["hardware_id"] != identity: errors.append("Foreign wrist diagnostics")
+    if backend in ("uvc", "oak"):
+        statuses = state.get("details", {}).get("/diagnostics", {}).get("status", [])
+        if not statuses or any(s["hardware_id"] != identity for s in statuses):
+            errors.append("Missing or foreign camera diagnostics")
     return {"passed": not errors, "errors": errors, "camera": camera, "counts": dict(counts),
         "images": images, "cloud": cloud, "frames": sorted(frames), "state": state,
         "hello": hello, "ssh_stderr": transport.error}

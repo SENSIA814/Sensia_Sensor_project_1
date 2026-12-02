@@ -13,6 +13,8 @@ def catalog():
         if paths["inventory"].exists():
             info = json.loads(paths["inventory"].read_text())["device"]
             row["usb"] = info.get("camera_info.usb_type_descriptor", "?")
+        if camera.get("backend") == "oak" and row.get("startup", {}).get("usb"):
+            row["usb"] = row["startup"]["usb"]
         result.append(row)
     return {"cameras": result}
 

@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parent.parent
 STATE = Path(os.environ.get("REALSENSE_CONFIG_DIR", str(ROOT / "realsense_config")))
 IDENTITY_PARAMETERS = frozenset({"serial_no", "camera_name", "camera_namespace", "tf_prefix",
     "base_frame_id", "usb_port_id", "device_type", "rosbag_filename", "json_file_path",
-    "device_path", "video_device", "frame_id", "hardware_id", "pixel_format"})
+    "device_path", "video_device", "frame_id", "hardware_id", "pixel_format", "mxid"})
 
 
 def binding_id(camera):
@@ -18,7 +18,8 @@ def binding_id(camera):
 
 
 def service_unit(camera):
-    prefix = "uvc-camera@" if camera.get("backend") == "uvc" else "realsense-camera@"
+    prefix = {"realsense": "realsense-camera@", "uvc": "uvc-camera@",
+              "oak": "oak-camera@"}[camera.get("backend", "realsense")]
     return prefix + valid_alias(camera["alias"]) + ".service"
 
 
@@ -50,7 +51,7 @@ def validate(cameras):
         if not isinstance(serial, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,64}", serial):
             raise ValueError("Invalid serial")
         backend = c.get("backend", "realsense")
-        if backend not in ("realsense", "uvc"):
+        if backend not in ("realsense", "uvc", "oak"):
             raise ValueError("Unsupported camera backend")
         identity = binding_id(c)
         if backend == "uvc":

@@ -68,7 +68,7 @@ def test_depth_only_module_cannot_enable_unavailable_sensors():
     assert active["enable_depth"] and active["enable_infra1"] and active["enable_infra2"]
 
 
-def test_mount_names_bind_to_serial_and_preserve_physical_sdk_distinction():
+def test_legacy_mount_names_bind_to_serial_and_preserve_physical_sdk_distinction():
     from realsense_multi.identities import named_camera
     expected = {"234222303969": ("head_d457", "Head D457", "RealSense D457"),
         "235422300386": ("chassis_d457", "Chassis D457", "RealSense D457"),
@@ -86,8 +86,137 @@ def test_mount_names_bind_to_serial_and_preserve_physical_sdk_distinction():
     validate(records)
 
 
+def test_explicit_head_mount_survives_refresh_of_legacy_serial():
+    from realsense_multi.identities import named_camera
+    moved = {**camera("head_d457", "235422300386"), "model": "RealSense D455",
+             "display_name": "Head RealSense D455", "mount_override": True}
+    refreshed = named_camera(moved)
+    assert refreshed["alias"] == "head_d457" and refreshed["namespace"] == "/camera/head_d457"
+    assert refreshed["display_name"] == moved["display_name"]
+
+
 def test_unknown_camera_keeps_its_assigned_identity():
     from realsense_multi.identities import named_camera
     original = {**camera("tool_camera", "987654"), "model": "RealSense D435"}
     renamed = named_camera(original)
     assert renamed["alias"] == "tool_camera" and renamed["model"] == "RealSense D435"
+
+
+def oak_camera(**capabilities):
+    c = camera("chassis_oak_d_pro", "MXID1234")
+    c["backend"] = "oak"
+    c["capabilities"].update(aligned_depth=True, pointcloud=True, imu=True)
+    c["capabilities"].update(capabilities)
+    return c
+
+
+def test_acceptance_rates_follow_active_backend_and_enabled_streams():
+    from realsense_multi.streams import acquisition_rates
+    active = dict(fps=10, imu_hz=80)
+    oak = oak_camera()
+    rates = acquisition_rates(oak, active)
+    assert rates == {"color/image_raw": 10, "depth/image_rect_raw": 10,
+        "infra1/image_rect_raw": 10, "infra2/image_rect_raw": 10,
+        "aligned_depth_to_color/image_raw": 10, "depth/color/points": 10,
+        "gyro/sample": 80, "accel/sample": 80, "imu": 80}
+    split = acquisition_rates(oak, dict(fps=30, rgb_fps=60, imu_hz=100))
+    assert split["color/image_raw"] == 60
+    assert all(split[k] == 30 for k in ("depth/image_rect_raw", "aligned_depth_to_color/image_raw",
+                                       "infra1/image_rect_raw", "infra2/image_rect_raw", "depth/color/points"))
+    with pytest.raises(ValueError):
+        acquisition_rates(oak, {})
+    caps = oak_camera(imu=False, gyro=False, accel=False, pointcloud=False)
+    del caps["capabilities"]["aligned_depth"]  # Do not infer OAK derived streams.
+    assert set(acquisition_rates(caps, active)) == {
+        "color/image_raw", "depth/image_rect_raw", "infra1/image_rect_raw", "infra2/image_rect_raw"}
+    head = camera("head_d457", "235422300386")
+    active, _ = runtime_config(head, defaults(head), inventory("2.1"))
+    head_rates = acquisition_rates(head, active)
+    assert head_rates["depth/color/points"] == head_rates["aligned_depth_to_color/image_raw"] == 15
+    assert head_rates["color/image_raw"] == head_rates["infra1/image_rect_raw"] == 15
+    assert "gyro/sample" not in head_rates
+
+
+def test_monitor_follows_registered_capture_services(monkeypatch):
+    from s600_sensors import installation
+    cameras = [camera("head_d457", "235422300386"), camera("chest_d430", "143322073322"), oak_camera(),
+               {"alias": "left_wrist_rgb", "backend": "uvc"}, {"alias": "right_wrist_rgb", "backend": "uvc"}]
+    monkeypatch.setattr(installation, "load_registry", lambda: cameras)
+    units = installation.capture_units()
+    assert "oak-camera@chassis_oak_d_pro.service" in units and "realsense-camera@head_d457.service" in units
+    assert "realsense-camera@chassis_oak_d_pro.service" not in units
+    assert len(set(units)) == 7
+    cameras.pop()
+    with pytest.raises(ValueError, match="right_wrist_rgb"):
+        installation.capture_units()
+
+
+def test_oak_uses_public_topics_and_filters_stale_real_sense_diagnostics(monkeypatch):
+    pytest.importorskip("rclpy")
+    from types import SimpleNamespace
+    from realsense_multi import client
+    from sensor_msgs.msg import Image, PointCloud2
+
+    c = oak_camera(aligned_depth=False, imu=False)
+    monkeypatch.setattr(client, "resolve", lambda selector: c)
+    monkeypatch.setattr(client.Node, "__init__", lambda *_: None)
+    monkeypatch.setattr(client.Node, "create_timer", lambda *_: None)
+    monkeypatch.setattr(client.Node, "get_topic_names_and_types", lambda *_: [])
+    monkeypatch.setattr(client.Node, "create_subscription", lambda self, cls, topic, *_: (cls, topic))
+    node = client.CameraClient(c["serial"])
+    subs = node.subscriptions_by_topic
+    assert subs["color/image_raw"] == (Image, "/camera/chassis_oak_d_pro/color/image_raw")
+    assert subs["depth/color/points"] == (PointCloud2, "/camera/chassis_oak_d_pro/depth/color/points")
+    assert "aligned_depth_to_color/image_raw" not in subs and "imu" not in subs
+    assert "depth/camera_info" in subs and "gyro/sample" in subs
+    filtered = client.CameraClient(c["alias"], streams=["depth/image_rect_raw"])
+    assert set(filtered.subscriptions_by_topic) == {"depth/image_rect_raw"}
+    stale = SimpleNamespace(hardware_id="235422300386", name="chassis_oak_d_pro: old diagnostics")
+    current = SimpleNamespace(hardware_id=c["serial"], name="chassis_oak_d_pro: DepthAI")
+    node._health(SimpleNamespace(status=[stale]))
+    assert "diagnostics" not in node.latest
+    node._health(SimpleNamespace(status=[stale, current]))
+    assert node.latest["diagnostics"].status == [current]
+
+
+def test_remote_oak_validation_accepts_native_parameter_set_and_requires_live_frames(monkeypatch):
+    import zlib
+    import cv2
+    import numpy as np
+    from realsense_multi import verify
+
+    c = oak_camera(depth=False, infra1=False, infra2=False, gyro=False, accel=False,
+                   imu=False, aligned_depth=False, pointcloud=False)
+    topic = c["namespace"] + "/color/image_raw"
+    active = {"fps": 10}
+    hello = {"inventory": {"device": {"mxid": c["serial"]}}, "startup": {"active_config": active}}
+    state = {"serial": c["serial"], "parameters": {"mxid": c["serial"], **active},
+             "rates": {topic: {"hz": 10., "age": .01}},
+             "details": {"/tf_static": {"transforms": [{"child_frame_id": "chassis_oak_d_pro_color_optical_frame"}]},
+                         "/diagnostics": {"status": [{"hardware_id": c["serial"]}]}}}
+    jpg = cv2.imencode(".jpg", np.full((8, 8, 3), 128, np.uint8))[1].tobytes()
+
+    class Preview:
+        def __init__(self, **_):
+            self.eof, self.error = False, ""
+
+        def connect(self):
+            pass
+
+        def poll(self, *_):
+            self.eof = True
+            frames = [({"type": "image", "topic": topic, "frame": "chassis_oak_d_pro_color_optical_frame"}, jpg)] * 5
+            return [({"type": name}, zlib.compress(json.dumps(obj).encode()))
+                    for name, obj in (("hello", hello), ("state", state))] + frames
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(verify, "Transport", Preview)
+    assert verify.check(c, 15, "", "")["passed"]
+    state["parameters"]["mxid"] = "another"
+    state["rates"][topic]["age"] = 3
+    failed = verify.check(c, 15, "", "")
+    assert not failed["passed"]
+    assert any("hardware identity mismatch" in error for error in failed["errors"])
+    assert any("Low or stale rate" in error for error in failed["errors"])

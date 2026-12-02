@@ -18,7 +18,7 @@ def bundle(root):
             data = path.read_bytes()
             hashes[name] = hashlib.sha256(data).hexdigest()
             tar.add(path, arcname=name)
-        for package in ("d457_camera", "realsense_multi", "uvc_camera", "n300_imu", "mid360_lidar", "s600_sensors"):
+        for package in ("d457_camera", "realsense_multi", "uvc_camera", "oak_camera", "n300_imu", "mid360_lidar", "s600_sensors"):
             for path in sorted((root/package).rglob("*")):
                 if not path.is_file() or any(x in path.parts for x in ("__pycache__", "build", "dist")) or path.suffix == ".pyc":
                     continue
@@ -26,10 +26,6 @@ def bundle(root):
                     continue
                 add(path)
         for name in ("启动S600传感器工作台.sh", "启动RealSense多相机工作台.sh",
-                     "启动D457相机工作台.sh", "启动IMU可视化.sh", "启动MID360可视化.sh",
-                     "tools/__init__.py", "tools/deploy_mid360.py", "tools/verify_mid360_ros.py",
-                     "tools/verify_n300_gui.py", "tools/benchmark_n300_yaw_fix.py",
-                     "tests/__init__.py", "tests/test_n300_yaw_fix.py", "tests/test_n300_comparison.py",
                      "tools/deploy_s600_sensors.py", "tools/install_sensor_desktop.py",
                      "tools/verify_s600_sensor_gui.py", "tools/verify_sensor_bridge.py",
                      "tools/collect_sensor_evidence.py",
@@ -47,7 +43,8 @@ def bundle(root):
                      "tests/test_camera_watchdog.py",
                      "tests/test_s600_sensors.py", "tests/test_mid360.py", "tests/test_n300_imu.py", "tests/test_n300_stream.py",
                      "tests/test_n300_performance_equivalence.py", "tests/fixtures/n300_eskf_before_performance.py",
-                     "tests/test_realsense_multi.py", "tests/test_uvc_camera.py", "tests/fixtures/mid360_packets.json"):
+                     "tests/test_realsense_multi.py", "tests/test_uvc_camera.py", "tests/test_oak_registration.py",
+                     "tests/test_oak_preview.py", "tests/test_oak_geometry.py", "tests/fixtures/mid360_packets.json"):
             add(root/name)
         content = json.dumps(hashes, indent=2).encode()
         info = tarfile.TarInfo("sensor_source_manifest.json")
@@ -85,7 +82,7 @@ def main():
         "from pathlib import Path; import tarfile,time; "
         "p=Path('backups')/('before-sensors-'+time.strftime('%Y%m%d_%H%M%S')+'.tar.gz'); "
         "t=tarfile.open(p,'w:gz'); "
-        "[t.add(n) for n in ('d457_camera','realsense_multi','uvc_camera','n300_imu','mid360_lidar','s600_sensors') if Path(n).exists()]; t.close()")
+        "[t.add(n) for n in ('d457_camera','realsense_multi','uvc_camera','oak_camera','n300_imu','mid360_lidar','s600_sensors') if Path(n).exists()]; t.close()")
     subprocess.run(ssh+[prepare], check=True, timeout=60)
     subprocess.run(ssh+['tar -xzf - -C "$HOME/d457_driver"'], input=archive, check=True, timeout=60)
     verify = "from pathlib import Path; import json,hashlib; " \
@@ -95,6 +92,17 @@ def main():
     result = subprocess.run(ssh+['cd "$HOME/d457_driver" && python3 -c '+shlex.quote(verify)],
                             capture_output=True, text=True, check=True, timeout=30)
     print(result.stdout.strip())
+    # Provide one sensor-wide entry path without moving active SDKs and units.
+    project_link = """from pathlib import Path
+target = Path.home() / "d457_driver"
+link = Path.home() / "s600_sensors"
+try:
+    link.symlink_to(target, target_is_directory=True)
+except FileExistsError:
+    if link.resolve() != target.resolve():
+        raise RuntimeError(f"{link} already refers to a different project")
+"""
+    subprocess.run(ssh+['python3 -c '+shlex.quote(project_link)], check=True, timeout=15)
     if args.build_preview:
         subprocess.run(ssh+['cd "$HOME/d457_driver" && bash d457_camera/native/build.sh'], check=True, timeout=60)
     if args.build_eskf:
