@@ -16,7 +16,7 @@ S600 独立采集、PC 暗色远程监看、每台相机单独的 Python 对象�
 |---|---|---|
 | `head_d457` | 原底盘 RealSense，序列号尾号 0386，SDK 报告 D455 | USB 2。RGB 424×240，深度和左红外 480×270，均为 15 Hz。此档位启用 `infra1`，关闭 `infra2` |
 | `chest_d430` | RealSense D430 序列号 | USB 3。深度与双红外 640×480，30 Hz |
-| `chassis_oak_d_pro` | OAK-D Pro AF 的 DepthAI MXID | USB SuperSpeed。RGB 640×360，60 Hz。原生深度和双目校正灰度 640×400，30 Hz。对齐深度 640×360，30 Hz |
+| `chassis_oak_d_pro` | OAK-D Pro AF 的 DepthAI MXID | USB 3 SuperSpeed 档位下 RGB 640×360、60 Hz，原生深度和双目校正灰度 640×400、30 Hz，对齐深度 640×360、30 Hz。USB 2 High-Speed 时以上图像最高 10 Hz |
 | `left_wrist_rgb` | 左腕 USB 物理端口 | USB 2。MJPEG 1280×720，60 Hz |
 | `right_wrist_rgb` | 右腕 USB 物理端口 | USB 2。MJPEG 1280×720，60 Hz |
 

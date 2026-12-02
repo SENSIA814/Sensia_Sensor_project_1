@@ -2,7 +2,7 @@
 
 底盘相机的设备名为 `chassis_oak_d_pro`。板端采集服务为 `oak-camera@chassis_oak_d_pro.service`，通过注册表中的 MXID 打开 Luxonis OAK-D Pro，使用 DepthAI 2.30.0.0。服务运行时，可在 `status` 读取当前 USB 速度、板载 IMU 和进程 PID。首次探测得到的 EEPROM 产品名、板号和图像传感器型号保存在 `realsense_config/chassis_oak_d_pro/inventory.json`。
 
-本车的 EEPROM 产品名为 **OAK-D Pro AF**，板号 DM9098。当前板端在 USB SUPER 上请求 RGB 60 fps、深度和双目灰度 30 fps，彩色、深度和双目图的尺寸见下表。旧底盘 RealSense 已移到头部，头部话题继续使用 `/camera/head_d457/`。
+本车的 EEPROM 产品名为 **OAK-D Pro AF**，板号 DM9098。板端保存的目标为 RGB 60 fps、深度和双目灰度 30 fps。12 月 2 日 23:16 的 USB 3 SuperSpeed 采样达到了该档位。23:50 复核时运行状态为 USB 2 High-Speed，有效图像频率为 10 fps。当前连接看状态消息的 `device.usb_speed`，有效频率看 `active_config.rgb_fps` 和 `active_config.fps`。旧底盘 RealSense 已移到头部，头部话题继续使用 `/camera/head_d457/`。
 
 ```bash
 cd ~/s600_sensors

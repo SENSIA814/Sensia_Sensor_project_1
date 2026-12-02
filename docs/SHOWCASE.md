@@ -1,31 +1,37 @@
-# S600 多传感器工作台
+# S600 多传感器工作台 · 底盘 OAK-D Pro AF
 
-机器人在 S600 上采集五台相机、一台 N300 PRO 和一台 MID360。板载算法通过 Python 或 ROS 2 读取原始数据，调试人员在 PC 上通过 SSH 查看同一组设备。关闭 PC 工作台后，板端采集服务继续运行。
+打开 PC 工作台，选择底盘 **Chassis OAK-D Pro AF**，可以同时查看 RGB、原生深度和左右两路校正灰度。截图来自更换相机后通过 SSH 连接 S600 的工作台，现场画面和设备标识已作公开展示处理。
 
-[S600 板端调用手册与七设备功能清单](S600_BOARD_API.md) · [PC 实机界面图册](../README.md#实机界面图册)
+[![底盘 OAK-D Pro AF 实机画面页，显示 RGB、原生深度、左目和右目灰度](../assets/ui/current/oak-images.webp)](../assets/ui/current/oak-images.webp)
 
-![五相机、N300 PRO 和 MID360 接入 S600，板端算法订阅 ROS 2 数据，PC 通过 SSH 接收调试预览](../assets/readme/dataflow.svg)
+**这张截图的采集档位**　拍摄底盘界面时，S600 报告 USB HIGH（USB 2.0，480 Mbit/s）。驱动将 RGB、原生深度和两路灰度都设为 10 fps。彩色图为 640 × 360，原生深度和两路灰度为 640 × 400。板端 Python 和 ROS 2 以 `chassis_oak_d_pro` 访问同一台相机。[底盘 Python 和 ROS 2 示例](../oak_camera/README.md) · [完整实机图册](../README.md#实机界面图册)
 
-## 在工作台里能看到什么
+## 从深度图到三维点云
+
+点云页把底盘原生深度的有效像素按内参换算为三维坐标。PC 可以旋转点云查看几何轮廓，取得设备外参且有时间差在 50 毫秒内的彩色帧时，还可以给点云着色。板端算法可直接订阅 `/camera/chassis_oak_d_pro/depth/color/points` 获取以米为单位的 XYZ。
+
+[![OAK-D Pro AF 的 PC 三维点云页](../assets/ui/current/oak-cloud.webp)](../assets/ui/current/oak-cloud.webp)
+
+底盘识别算法若要给 RGB 像素取深度，可订阅 `aligned_depth_to_color/image_raw`。其 640 × 360 深度图与彩色图使用相同的像素坐标，`16UC1` 像素值表示毫米，0 表示该像素无有效深度。[对齐深度界面](../assets/ui/current/oak-aligned.webp)
+
+## 同一台 S600 上的七台设备
+
+下图是换装后的七设备总览，单独采集于同一晚。五张相机卡片分别对应头部、胸部、底盘和左右腕，另有 N300 PRO 与 MID360。板端采集服务独立运行，关闭 PC 预览后，机器人上的 Python 和 ROS 2 订阅者仍可读取数据。[七台设备的板端调用手册](S600_BOARD_API.md)
+
+[![换装后七设备总览，底盘卡片显示 OAK-D Pro AF](../assets/ui/current/overview.webp)](../assets/ui/current/overview.webp)
 
 | 设备 | 调试视图 |
 | --- | --- |
 | 头部 RealSense（SDK D455） | 通过 `head_d457` 访问序列号尾号 0386 的相机，当前 USB 2 档位为彩色 424×240、深度及第一路红外 480×270，均配置为 15 Hz。 |
-| 底盘 OAK-D Pro AF | `chassis_oak_d_pro` 卡片显示 DepthAI MXID 和链路速度。当前链路为 USB SUPER，RGB 60 Hz，深度和双目灰度 30 Hz。查看 RGB 彩色、双目校正灰度、原生与彩色对齐深度、XYZ 点云及 BMI270 惯性测量。 |
+| 底盘 OAK-D Pro AF | `chassis_oak_d_pro` 卡片显示 DepthAI MXID 和链路速度。在侧栏核对本次连接的 USB 档位和图像帧率。查看 RGB 彩色、双目校正灰度、原生与彩色对齐深度、XYZ 点云及 BMI270 惯性测量。 |
 | 胸部 D430 | 查看深度和双目红外，在点云中检查深度空洞。 |
 | 左右腕部 RGB 相机 | 同时检查两只手腕的画面。相机按 USB 物理端口区分左右。 |
 | N300 PRO | 对照原始角速度、加速度和板端 ESKF 姿态。航向零点由初始化时的朝向决定。 |
 | MID360 | 旋转查看激光点云，检查点云和雷达内置 IMU 的更新频率。 |
 
-## 一帧深度如何成为预览点云
-
-以头部 RealSense 为例。S600 上的算法可以订阅 `/camera/head_d457/depth/color/points`。打开 PC 点云页时，工作台通过同一相机进程内的 ROS 2 订阅取样，用无损 PNG 传输 16 位深度，再由 PC 根据内参还原三维坐标。找到时间戳相差不超过 50 ms 的彩色预览帧时，PC 使用深度到彩色的外参为点云上色。
-
-底盘 OAK 的深度使用右目校正光学坐标系。PC 按深度内参生成预览点云，取得 EEPROM 外参和匹配彩色帧时可用真实 RGB 着色。板端的 `depth/color/points` 按订阅生成 XYZ。两只腕部相机直接发送相机生成的 MJPEG，PC 负责解码。调试人员可以切换 H.265 或 JPEG。
-
 ## 实机负载与连续性
 
-**当前 OAK-D Pro AF · 2026-12-02**　通过 `/camera/chassis_oak_d_pro/` 在 S600 上连续订阅 15 秒。下表列出各话题的实际接收频率。九路均未触发接收停顿阈值。
+**USB 3 实测 · 2026-12-02 23:16**　当天稍早的一次连接协商为 USB SUPER（USB 3）。在这个档位下，彩色目标为 60 fps，深度和双目灰度目标为 30 fps。下表记录 S600 连续订阅 `/camera/chassis_oak_d_pro/` 15 秒的实际接收频率，九路均未触发停顿阈值。上方底盘截图采自随后协商为 USB HIGH 的连接。
 
 | 底盘话题 | 板端实收 |
 | --- | --- |
@@ -34,9 +40,12 @@
 | 对齐彩色的深度、XYZ 点云 | 30.00 Hz、30.01 Hz |
 | 陀螺仪、加速度计、合并 IMU | 各约 101.08 Hz |
 
-在同一次部署的 PC 检查中，底盘页面收到彩色、原生深度和左右灰度帧，其余四台相机的概览、N300 和 MID360 同时有新数据。板端深度图为 640 × 400、`16UC1`，坐标系为 `chassis_oak_d_pro_depth_optical_frame`。[板端复现命令](../oak_camera/README.md)
+当晚另一次七设备 PC 检查中，底盘页面收到彩色、原生深度和左右灰度帧，其余四台相机的概览、N300 和 MID360 同时有新数据。板端深度图为 640 × 400、`16UC1`，坐标系为 `chassis_oak_d_pro_depth_optical_frame`。[板端复现命令](../oak_camera/README.md)
 
-**历史负载与长测 · 2026-12-01**　当时头部和底盘均使用 D457。七台设备同时工作，板端订阅 30 路 ROS 数据，PC 打开全部预览流。D457 彩色配置为 640 × 480、60 Hz，三台 RealSense 深度为 640 × 480、30 Hz，两台腕部相机为 1280 × 720、60 Hz。下表的 CPU 百分比以 S600 整机 18 核合计为 100%。
+<details>
+<summary>换机前的历史负载与长测 · 2026-12-01</summary>
+
+当天头部和底盘均使用 D457。七台设备同时工作，板端订阅 30 路 ROS 数据，PC 打开全部预览流。D457 彩色配置为 640 × 480、60 Hz，三台 RealSense 深度为 640 × 480、30 Hz，两台腕部相机为 1280 × 720、60 Hz。下表的 CPU 百分比以 S600 整机 18 核合计为 100%。[查看当时的实机图册](HISTORICAL_UI.md)
 
 | 观测 | 实测结果 |
 | --- | --- |
@@ -46,5 +55,7 @@
 | PC 显示连续性 | **700 秒严格验收未通过**。IMU / 雷达视图两次超过 0.6 秒新鲜度阈值，随后自行恢复。全部预览流中最大的接收间隔为 1.30 秒。 |
 
 板端停顿阈值按数据流设置为 0.1 或 0.5 秒。该检查验证接收连续性，逐帧完整性需要另行核对设备帧号。这里的 1.30 秒是相邻预览更新的最大间隔，端到端延迟需要单独测量。
+
+</details>
 
 [返回工程 README，查看启动命令和板端接口](../README.md)

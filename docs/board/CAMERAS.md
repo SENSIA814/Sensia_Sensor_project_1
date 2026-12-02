@@ -12,7 +12,7 @@ ros2 node info /camera/head_d457
 | 别名 | 本车当前图像档位 | 其他输出 |
 | --- | --- | --- |
 | `head_d457` | 当前 USB 2 生效档位为彩色 424×240 @ 15 Hz、深度和左红外 480×270 @ 15 Hz，`enable_infra1=true`、`enable_infra2=false` | 对齐深度、点云及原始和合并运动流以已启用的话题为准 |
-| `chassis_oak_d_pro` | OAK 彩色和对齐深度 640×360，原生深度与两路灰度 640×400。当前 USB SUPER，RGB 60 Hz，深度和双目灰度 30 Hz | 无纹理 XYZ、BMI270 陀螺仪与加速度、合并 IMU、设备诊断 |
+| `chassis_oak_d_pro` | OAK 彩色和对齐深度 640×360，原生深度与两路灰度 640×400。保存目标为 RGB 60 Hz、深度和双目灰度 30 Hz。USB 2 High-Speed 档位下图像最高 10 Hz | 无纹理 XYZ、BMI270 陀螺仪与加速度、合并 IMU、设备诊断 |
 | `chest_d430` | 深度和双红外 640×480 @ 30 Hz | 无 RGB 纹理的点云 |
 | `left_wrist_rgb`、`right_wrist_rgb` | MJPEG 1280×720 @ 60 Hz | 按订阅输出 RGB8 或 JPEG，另有 V4L2 状态 |
 

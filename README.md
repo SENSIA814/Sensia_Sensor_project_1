@@ -1,206 +1,66 @@
 # SENSIA · S600 传感器工作台
 
-在一台 S600 上采集五台相机、N300 PRO 惯导和 Livox MID360 雷达。机器人上的算法可以用 Python 或 ROS 2 直接读取原始数据，开发者可以在 Linux PC 上通过 SSH 查看图像、点云和姿态，检查设备参数与采集状态。
+底盘 **Luxonis OAK-D Pro AF** 通过 DepthAI 接入 S600，与头部 RealSense、胸部 D430、左右腕相机、N300 PRO 惯导和 Livox MID360 雷达一起采集。PC 工作台通过 SSH 预览和调试，板端算法通过 Python 或 ROS 2 直接读取数据。
 
-[S600 板端调用手册](docs/S600_BOARD_API.md) · [实机界面图册](#实机界面图册) · [项目展示页](docs/SHOWCASE.md) · [首次打开工作台](#首次打开工作台) · [Python 与 ROS 2 接口](#python-与-ros-2-接口) · [部署与设备绑定](#部署与设备绑定)
-
-![五台相机、N300 PRO 和 MID360 接入 S600。板端通过 ROS 2 向算法提供原始数据，PC 通过 SSH 获取远程预览。](assets/readme/dataflow.svg)
-
-**当前硬件**　底盘使用 Luxonis OAK-D Pro AF，Python 客户端为 `oak_camera.client`，ROS 2 话题前缀为 `/camera/chassis_oak_d_pro/`。头部使用从原底盘移来的 RealSense（序列号尾号 0386，SDK 型号 D455），话题前缀为 `/camera/head_d457/`。[底盘 Python 和 ROS 2 读取示例](#python-与-ros-2-接口)
-
-**换装后实测（2026-12-02）**　S600 连续订阅底盘 OAK 15 秒，RGB 实收 **60.01 fps**，原生深度 **30.01 fps**，九路订阅均未触发停顿阈值。PC 端通过新名称收到了底盘四路图像，同次检查中其余四台相机、N300 和 MID360 均有新数据。[实测档位、采样范围与历史负载](docs/SHOWCASE.md#实机负载与连续性)
+[实机界面图册](#实机界面图册) · [首次打开工作台](#首次打开工作台) · [板端 Python 与 ROS 2](#python-与-ros-2-接口) · [部署与设备绑定](#部署与设备绑定) · [七设备总览](#七设备总览) · [项目展示页](docs/SHOWCASE.md)
 
 ## 实机界面图册
 
-[全部传感器与诊断](#全部传感器与诊断) · [原头部 D457](#头部-d457) · [胸部 D430](#胸部-d430) · [原底盘 D457](#底盘-d457) · [左腕 RGB](#左腕-rgb) · [右腕 RGB](#右腕-rgb)
+### 底盘 OAK-D Pro AF
 
-**以下图册全部为更换相机之前的历史截图。** 2026 年 12 月 1 日在 S600 实机上逐页采集了 31 个可操作页面，以及 5 个视角和下拉选项的截图。公开图降低了 RGB、红外画面和现场几何的细节，设备标识及诊断文本已脱敏或节选。展开设备分组可按页签顺序浏览，点击截图可打开原尺寸大图。相机侧栏的「断开远程预览」只关闭当前预览连接，「停止此相机」会停止这台设备的板端采集。
+**画面总览**　左上为 RGB，右上为原生深度，下排是校正后的左右目灰度。本次底盘截图时，S600 与 OAK 协商为 USB 2.0 High-Speed（`HIGH`，480 Mbit/s），RGB（640×360）、深度及左右目灰度（640×400）的生效档位均为 **10 fps**。把指针移到深度图上可读取距离。公开截图已遮蔽设备标识并降低现场画面细节。
 
-### 全部传感器与诊断
+[![底盘 OAK-D Pro AF 的画面总览，显示 RGB、原生深度和校正左右目灰度](assets/ui/current/oak-images.webp)](assets/ui/current/oak-images.webp)
 
-**全部传感器（历史截图）**　从七张设备卡片检查在线状态、画面和更新频率。点击卡片下方的按钮进入该设备。
-
-[![全部传感器](assets/ui/overview.webp)](assets/ui/overview.webp)
+**板端调用**　相机别名为 `chassis_oak_d_pro`，Python 客户端为 `oak_camera.client`，ROS 2 话题前缀为 `/camera/chassis_oak_d_pro/`。本车保存的启动目标为 RGB **60 fps**、深度及左右目灰度 **30 fps**。此前在 USB 3 SuperSpeed（`SUPER`）链路上单独订阅 15 秒，RGB 实收 **60.01 fps**、原生深度 **30.01 fps**，九路订阅的接收停顿计数均为 0。[S600 读取指令](#python-与-ros-2-接口) · [采样范围与实测结果](docs/SHOWCASE.md#实机负载与连续性)
 
 <details>
-<summary>历史截图 · 展开 N300 PRO、MID360 和诊断页</summary>
+<summary>查看底盘 OAK 的点云、对齐深度和 IMU</summary>
 
-**N300 PRO · IMU**　对照姿态视图和四组曲线，读出角速度、含重力加速度及去重力加速度。静置初始化会重置板端相对航向。「显示话题频率」控制供预览使用的数据发布频率。
+**3D 点云**　拖动旋转视角，滚轮缩放。PC 将深度图按内参投影到右目校正光学坐标系。取得匹配的彩色帧和外参时，PC 可为预览点云着色。板端 `depth/color/points` 话题提供以米为单位的 XYZ。
 
-[![N300 PRO · IMU](assets/ui/n300.webp)](assets/ui/n300.webp)
+[![底盘 OAK-D Pro AF 的三维点云预览](assets/ui/current/oak-cloud.webp)](assets/ui/current/oak-cloud.webp)
 
-**MID360 · 三维视角**　拖动查看点云与遮挡，滚轮缩放。可按高度、反射强度或距离着色，画面下方显示雷达内置 IMU 读数。
+**对齐深度**　OAK 将深度映射到 640×360 的彩色图像坐标。悬停像素可读出距离。板端从 `aligned_depth_to_color/image_raw` 读取以毫米为单位的 16 位深度。
 
-[![MID360 · 三维视角](assets/ui/mid360.webp)](assets/ui/mid360.webp)
+[![底盘 OAK-D Pro AF 的彩色视角对齐深度](assets/ui/current/oak-aligned.webp)](assets/ui/current/oak-aligned.webp)
 
-**MID360 · 俯视**　同一雷达页切换到俯视，可以观察扫描覆盖范围。暂停画面后仍可调整视角。需要留样时，用「保存点云 / IMU 快照」导出当前预览点和状态。
+**IMU 传感器**　根据设备时间戳查看底盘相机自带 BMI270 的三轴角速度和加速度，单位分别为 rad/s 和 m/s²。车体 N300 PRO 的惯导数据在工作台另有独立页面。
 
-[![MID360 · 俯视](assets/ui/mid360-top.webp)](assets/ui/mid360-top.webp)
-
-**IMU / 雷达诊断**　联看 ROS 话题速率、时间、队列与校验状态。设备页的「查看服务」和「读取日志」会在这里留下回执。
-
-[![IMU / 雷达诊断](assets/ui/diagnostics.webp)](assets/ui/diagnostics.webp)
+[![底盘 OAK-D Pro AF 板载 BMI270 的陀螺仪与加速度曲线](assets/ui/current/oak-imu.webp)](assets/ui/current/oak-imu.webp)
 
 </details>
 
-### 头部 D457
-
 <details>
-<summary>历史截图 · 展开头部 D457 的 7 个页签及信息下拉视图</summary>
+<summary>查看底盘 OAK 的设备信息、参数和日志</summary>
 
-**头部 D457 · 画面总览**　并排查看 RGB、深度、左红外和右红外。鼠标悬停在深度图上可读取该像素的距离。
+**设备与全部信息**　用下拉菜单查看采集状态、CameraInfo 与诊断，也可以切换到 DepthAI 设备能力或 ROS 2 话题接收状态。这张截图中的设备清单保留了登记时的 `SUPER`，左侧实时状态显示拍图时实际协商的 `USB HIGH`。
 
-[![头部 D457 · 画面总览](assets/ui/head_d457-images.webp)](assets/ui/head_d457-images.webp)
+[![底盘 OAK-D Pro AF 的设备与采集信息页](assets/ui/current/oak-info.webp)](assets/ui/current/oak-info.webp)
 
-**头部 D457 · 3D 点云**　左键旋转、右键平移、滚轮缩放，双击恢复视角。侧栏可将当前预览点云保存为 PLY。
+**参数调试**　搜索 `fps` 可核对当前采集档位。MXID 和采集帧率在运行中只读。要修改帧率，在板端配置文件中设置 `rgb_fps`（RGB）和 `fps`（深度与左右目），然后重启底盘服务。[OAK 启动配置](oak_camera/README.md#启动配置)
 
-[![头部 D457 · 3D 点云](assets/ui/head_d457-cloud.webp)](assets/ui/head_d457-cloud.webp)
+[![底盘 OAK-D Pro AF 的 ROS 2 参数页](assets/ui/current/oak-parameters.webp)](assets/ui/current/oak-parameters.webp)
 
-**头部 D457 · 对齐深度**　观察映射到彩色相机视角的深度图。用侧栏色阶上限调整显示，再悬停读取距离。
+**运行日志**　按时间查看本次预览的连接事件、驱动消息和操作回执。在板端可用 `journalctl -u oak-camera@chassis_oak_d_pro.service` 查看采集服务日志。
 
-[![头部 D457 · 对齐深度](assets/ui/head_d457-aligned.webp)](assets/ui/head_d457-aligned.webp)
-
-**头部 D457 · IMU 传感器**　分别查看相机陀螺仪和加速度计的三轴曲线，单位为 rad/s 和 m/s²。
-
-[![头部 D457 · IMU 传感器](assets/ui/head_d457-imu.webp)](assets/ui/head_d457-imu.webp)
-
-**头部 D457 · 设备与全部信息 · 实时状态**　查看标定、TF、元数据，以及设备提供的温度信息。
-
-[![头部 D457 · 设备与全部信息 · 实时状态](assets/ui/head_d457-info.webp)](assets/ui/head_d457-info.webp)
-
-**头部 D457 · 设备与全部信息 · SDK 能力**　在同一页切换到 SDK 能力，查看启动前读取的传感器选项与支持档位。
-
-[![头部 D457 · 设备与全部信息 · SDK 能力](assets/ui/head_d457-info-sdk.webp)](assets/ui/head_d457-info-sdk.webp)
-
-**头部 D457 · 设备与全部信息 · ROS 2 Topics**　从下拉框查看话题类型、接收频率和预览状态，用于检查当前页面正在接收哪些数据。
-
-[![头部 D457 · 设备与全部信息 · ROS 2 Topics](assets/ui/head_d457-info-topics.webp)](assets/ui/head_d457-info-topics.webp)
-
-**头部 D457 · 参数调试**　按名称筛选参数，在值列编辑可写项，选中该行并应用。刷新可重新读取当前值。
-
-[![头部 D457 · 参数调试](assets/ui/head_d457-parameters.webp)](assets/ui/head_d457-parameters.webp)
-
-**头部 D457 · 运行日志**　查看当前相机的连接事件、参数操作回执和驱动消息。
-
-[![头部 D457 · 运行日志](assets/ui/head_d457-logs.webp)](assets/ui/head_d457-logs.webp)
+[![底盘 OAK-D Pro AF 的工作台运行日志](assets/ui/current/oak-logs.webp)](assets/ui/current/oak-logs.webp)
 
 </details>
 
-### 胸部 D430
+### 七设备总览
 
-<details>
-<summary>历史截图 · 展开胸部 D430 的 5 个页签</summary>
+这张换装后的总览记录了另一采集时刻。在「全部传感器」中可查看五台相机、N300 PRO 和 MID360 的预览。选择设备卡片即可进入对应的图像、点云或姿态页面。关闭 PC 预览后，S600 上的采集服务继续运行。
 
-**胸部 D430 · 画面总览**　对照深度与左右红外，在深度图上悬停可读出对应像素的距离。胸部模组提供深度和红外通道。
+[![换装后的七设备总览，底盘卡片对应 OAK-D Pro AF](assets/ui/current/overview.webp)](assets/ui/current/overview.webp)
 
-[![胸部 D430 · 画面总览](assets/ui/chest_d430-images.webp)](assets/ui/chest_d430-images.webp)
+### 头部 RealSense
 
-**胸部 D430 · 3D 点云**　旋转或平移纯深度点云以查看视野和空洞，使用侧栏的快照按钮可导出预览 PLY。
+图中是 23:16 七设备总览的头部卡片。当时的头部相机是从原底盘移来的 RealSense，SDK 枚举为 D455，别名为 `head_d457`。该头部相机的 USB 2 档位启用彩色 424×240、深度和左红外 480×270，三路均为 15 fps。右红外通道在此档位关闭。
 
-[![胸部 D430 · 3D 点云](assets/ui/chest_d430-cloud.webp)](assets/ui/chest_d430-cloud.webp)
+[![23:16 七设备总览中的头部 RealSense D455 卡片](assets/ui/current/head-images.webp)](assets/ui/current/head-images.webp)
 
-**胸部 D430 · 设备与全部信息 · 实时状态**　查看标定、TF、元数据，以及设备提供的温度信息。
-
-[![胸部 D430 · 设备与全部信息 · 实时状态](assets/ui/chest_d430-info.webp)](assets/ui/chest_d430-info.webp)
-
-**胸部 D430 · 参数调试**　按名称筛选参数，在值列编辑可写项，选中该行并应用。刷新可重新读取当前值。
-
-[![胸部 D430 · 参数调试](assets/ui/chest_d430-parameters.webp)](assets/ui/chest_d430-parameters.webp)
-
-**胸部 D430 · 运行日志**　查看当前相机的连接事件、参数操作回执和驱动消息。
-
-[![胸部 D430 · 运行日志](assets/ui/chest_d430-logs.webp)](assets/ui/chest_d430-logs.webp)
-
-</details>
-
-### 底盘 D457
-
-<details>
-<summary>历史截图 · 展开底盘 D457 的 7 个页签</summary>
-
-**底盘 D457 · 画面总览**　并排查看 RGB、深度、左红外和右红外。鼠标悬停在深度图上可读取该像素的距离。
-
-[![底盘 D457 · 画面总览](assets/ui/chassis_d457-images.webp)](assets/ui/chassis_d457-images.webp)
-
-**底盘 D457 · 3D 点云**　左键旋转、右键平移、滚轮缩放，双击恢复视角。侧栏可将当前预览点云保存为 PLY。
-
-[![底盘 D457 · 3D 点云](assets/ui/chassis_d457-cloud.webp)](assets/ui/chassis_d457-cloud.webp)
-
-**底盘 D457 · 对齐深度**　观察映射到彩色相机视角的深度图。用侧栏色阶上限调整显示，再悬停读取距离。
-
-[![底盘 D457 · 对齐深度](assets/ui/chassis_d457-aligned.webp)](assets/ui/chassis_d457-aligned.webp)
-
-**底盘 D457 · IMU 传感器**　分别查看相机陀螺仪和加速度计的三轴曲线，单位为 rad/s 和 m/s²。
-
-[![底盘 D457 · IMU 传感器](assets/ui/chassis_d457-imu.webp)](assets/ui/chassis_d457-imu.webp)
-
-**底盘 D457 · 设备与全部信息 · 实时状态**　查看标定、TF、元数据，以及设备提供的温度信息。
-
-[![底盘 D457 · 设备与全部信息 · 实时状态](assets/ui/chassis_d457-info.webp)](assets/ui/chassis_d457-info.webp)
-
-**底盘 D457 · 参数调试**　按名称筛选参数，在值列编辑可写项，选中该行并应用。刷新可重新读取当前值。
-
-[![底盘 D457 · 参数调试](assets/ui/chassis_d457-parameters.webp)](assets/ui/chassis_d457-parameters.webp)
-
-**底盘 D457 · 运行日志**　查看当前相机的连接事件、参数操作回执和驱动消息。
-
-[![底盘 D457 · 运行日志](assets/ui/chassis_d457-logs.webp)](assets/ui/chassis_d457-logs.webp)
-
-</details>
-
-### 左腕 RGB
-
-<details>
-<summary>历史截图 · 展开左腕 RGB 的 4 个页签及信息下拉视图</summary>
-
-**左腕 RGB · 画面总览**　检查腕部彩色画面、帧率与连接状态。侧栏可保存 RGB 快照或单独复位这台 USB 相机。
-
-[![左腕 RGB · 画面总览](assets/ui/left_wrist_rgb-images.webp)](assets/ui/left_wrist_rgb-images.webp)
-
-**左腕 RGB · 设备与全部信息 · 实时状态**　查看帧率、USB 状态、V4L2 控制值及 CameraInfo。
-
-[![左腕 RGB · 设备与全部信息 · 实时状态](assets/ui/left_wrist_rgb-info.webp)](assets/ui/left_wrist_rgb-info.webp)
-
-**左腕 RGB · 设备与全部信息 · UVC 能力**　从下拉框查看 UVC 支持的采集档位，可对照驱动报告的实际档位。
-
-[![左腕 RGB · 设备与全部信息 · UVC 能力](assets/ui/left_wrist_rgb-info-sdk.webp)](assets/ui/left_wrist_rgb-info-sdk.webp)
-
-**左腕 RGB · 设备与全部信息 · ROS 2 Topics**　从下拉框查看话题类型、接收频率和预览状态，用于检查当前页面正在接收哪些数据。
-
-[![左腕 RGB · 设备与全部信息 · ROS 2 Topics](assets/ui/left_wrist_rgb-info-topics.webp)](assets/ui/left_wrist_rgb-info-topics.webp)
-
-**左腕 RGB · 参数调试**　按名称搜索曝光、白平衡等控制项，查看说明与范围。「保存为启动参数」决定下次启动是否沿用。
-
-[![左腕 RGB · 参数调试](assets/ui/left_wrist_rgb-parameters.webp)](assets/ui/left_wrist_rgb-parameters.webp)
-
-**左腕 RGB · 运行日志**　查看当前相机的连接事件、参数操作回执和驱动消息。
-
-[![左腕 RGB · 运行日志](assets/ui/left_wrist_rgb-logs.webp)](assets/ui/left_wrist_rgb-logs.webp)
-
-</details>
-
-### 右腕 RGB
-
-<details>
-<summary>历史截图 · 展开右腕 RGB 的 4 个页签</summary>
-
-**右腕 RGB · 画面总览**　检查腕部彩色画面、帧率与连接状态。侧栏可保存 RGB 快照或单独复位这台 USB 相机。
-
-[![右腕 RGB · 画面总览](assets/ui/right_wrist_rgb-images.webp)](assets/ui/right_wrist_rgb-images.webp)
-
-**右腕 RGB · 设备与全部信息 · 实时状态**　查看帧率、USB 状态、V4L2 控制值及 CameraInfo。
-
-[![右腕 RGB · 设备与全部信息 · 实时状态](assets/ui/right_wrist_rgb-info.webp)](assets/ui/right_wrist_rgb-info.webp)
-
-**右腕 RGB · 参数调试**　按名称搜索曝光、白平衡等控制项，查看说明与范围。「保存为启动参数」决定下次启动是否沿用。
-
-[![右腕 RGB · 参数调试](assets/ui/right_wrist_rgb-parameters.webp)](assets/ui/right_wrist_rgb-parameters.webp)
-
-**右腕 RGB · 运行日志**　查看当前相机的连接事件、参数操作回执和驱动消息。
-
-[![右腕 RGB · 运行日志](assets/ui/right_wrist_rgb-logs.webp)](assets/ui/right_wrist_rgb-logs.webp)
-
-</details>
+当前各设备的板端数据和配置见[七设备接口手册](docs/S600_BOARD_API.md)。换装前的 31 个界面已单独存档，可按设备查找。[历史图册](docs/HISTORICAL_UI.md) · [N300、MID360 与诊断](docs/HISTORICAL_UI.md#全部传感器与诊断) · [胸部 D430](docs/HISTORICAL_UI.md#胸部-d430) · [左腕 RGB](docs/HISTORICAL_UI.md#左腕-rgb) · [右腕 RGB](docs/HISTORICAL_UI.md#右腕-rgb)
 
 ## 首次打开工作台
 
@@ -252,21 +112,21 @@ ros2 topic hz /mid360/points
 | 设备与典型话题 | 消息或数据 | 本项目采集配置 |
 | --- | --- | --- |
 | 头部 RealSense · `/camera/head_d457/color/image_raw` | `sensor_msgs/msg/Image`，RGB8 | 当前 USB 2 档位为彩色 424×240 @ 15 Hz、深度和第一路红外 480×270 @ 15 Hz |
-| 底盘 OAK-D Pro AF · `/camera/chassis_oak_d_pro/color/image_raw` | `sensor_msgs/msg/Image`，RGB8 | 彩色和对齐深度 640×360，原生深度与双目灰度 640×400。当前 USB SUPER，RGB 60 Hz，深度和双目灰度 30 Hz。用 `ros2 param get /camera/chassis_oak_d_pro rgb_fps` 查询彩色目标频率 |
+| 底盘 OAK-D Pro AF · `/camera/chassis_oak_d_pro/color/image_raw` | `sensor_msgs/msg/Image`，RGB8 | 彩色和对齐深度 640×360，原生深度与双目灰度 640×400。保存目标为 RGB 60 Hz、深度和灰度 30 Hz。截图时 USB `HIGH` 的实际档位为 10/10 Hz。用 `ros2 param get /camera/chassis_oak_d_pro rgb_fps` 查询当前生效的彩色档位 |
 | 胸部 D430 · `/camera/chest_d430/depth/image_rect_raw` | `sensor_msgs/msg/Image`，16UC1，毫米 | 深度和双红外 640×480 @ 30 Hz |
 | 两台腕部 RGB · `/camera/left_wrist_rgb/color/image_raw` | `sensor_msgs/msg/Image` | 相机采集 MJPEG 1280×720 @ 60 Hz，原图按订阅解码 |
 | N300 PRO · `/n300/imu_raw`、`/n300/imu` | `sensor_msgs/msg/Imu`，原始测量与 ESKF 姿态 | 500 Hz，姿态使用启动时的相对航向 |
 | MID360 · `/mid360/points`、`/mid360/imu` | `sensor_msgs/msg/PointCloud2`、`sensor_msgs/msg/Imu` | 点云约 10 Hz，雷达内置 IMU 约 200 Hz |
 
-在同一个板端环境中运行下面的 Python 示例。它只为头部相机订阅深度，等待三种设备各有一份新数据后，打印深度图尺寸、Z 轴角速度和一帧雷达点数。`head_d457` 是本项目使用的相机别名。
+在同一个板端环境中运行下面的 Python 示例。它只为底盘 OAK 订阅深度，等待三种设备各有一份新数据后，打印深度图尺寸、Z 轴角速度和一帧雷达点数。
 
 ```python
 from time import monotonic
 from s600_sensors.client import SensorSuite
 
 depth_topic = 'depth/image_rect_raw'
-with SensorSuite(cameras=('head_d457',), camera_streams=(depth_topic,)) as sensors:
-    camera = sensors.cameras['head_d457']
+with SensorSuite(cameras=('chassis_oak_d_pro',), camera_streams=(depth_topic,)) as sensors:
+    camera = sensors.cameras['chassis_oak_d_pro']
     deadline = monotonic() + 10
     while monotonic() < deadline:
         sensors.spin_once(timeout=0.02)
@@ -301,6 +161,8 @@ with SensorSuite(cameras=('head_d457',), camera_streams=(depth_topic,)) as senso
 | Livox MID360 | 核对板端雷达网口地址、雷达地址与端口。[雷达驱动](mid360_lidar/README.md) |
 
 ## 预览与性能
+
+![五台相机、N300 PRO 和 MID360 接入 S600。板端通过 ROS 2 向算法提供原始数据，PC 通过 SSH 获取远程预览。](assets/readme/dataflow.svg)
 
 RealSense 可以在采集进程内交付预览帧。OAK 使用独立的 DepthAI 采集服务，PC 根据无损 16 位深度与对应内参生成预览点云。底盘提供深度到彩色的外参时，PC 可用时间戳相差不超过 50 ms 的彩色预览帧为点云着色。底盘板端算法可直接订阅 `/camera/chassis_oak_d_pro/depth/color/points` 取得米制 XYZ。腕部预览可直通 MJPEG，彩色预览的实际编码器可在信息页的 ROS 2 接收状态中查看。
 

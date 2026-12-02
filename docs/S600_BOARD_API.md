@@ -6,7 +6,7 @@
 
 ## 按设备查功能
 
-下表使用本机器人按安装位置配置的别名，频率为配置目标。RealSense 按序列号绑定，OAK 按 DepthAI MXID 绑定，两只腕部按 USB 物理端口区分。头部 USB 2 当前配置为彩色 424×240、深度和左红外 480×270，均为 15 Hz。此档位启用 `infra1`，关闭 `infra2`。底盘 USB SUPER 当前配置为 RGB 60 Hz、深度和双目灰度 30 Hz。接收频率可用 `ros2 topic hz` 独立测量。
+下表使用本机器人按安装位置配置的别名，频率为配置目标。RealSense 按序列号绑定，OAK 按 DepthAI MXID 绑定，两只腕部按 USB 物理端口区分。头部 USB 2 当前配置为彩色 424×240、深度和左红外 480×270，均为 15 Hz。此档位启用 `infra1`，关闭 `infra2`。底盘保存目标为 RGB 60 Hz、深度与双目灰度 30 Hz。USB 3 SuperSpeed 可用该档位，USB 2 High-Speed 时本驱动将图像频率限制在 10 Hz。接收频率可用 `ros2 topic hz` 独立测量。
 
 | 设备 | S600 端可以调用的功能 | 数据入口 |
 | --- | --- | --- |
