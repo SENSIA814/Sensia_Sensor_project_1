@@ -4,6 +4,20 @@
 
 [实机界面图册](#实机界面图册) · [首次打开工作台](#首次打开工作台) · [板端 Python 与 ROS 2](#python-与-ros-2-接口) · [部署与设备绑定](#部署与设备绑定) · [七设备总览](#七设备总览) · [项目展示页](docs/SHOWCASE.md)
 
+## 七个传感器的接口
+
+| 设备及独立 README | 可调用的数据与功能 |
+|---|---|
+| [头部 RealSense（SDK D455）](docs/sensors/head_d457/README.md) | USB 3，本次 RGB 640×480 @ 60 Hz，深度和两路红外 640×480 @ 30 Hz；彩色点云、对齐深度及运动流。 |
+| [胸部 D430](docs/sensors/chest_d430/README.md) | 640×480 @ 30 Hz 深度和左右红外；无纹理 XYZ 点云。 |
+| [底盘 OAK-D Pro AF](docs/sensors/chassis_oak_d_pro/README.md) | USB 3，本次彩色 640×360 @ 60 Hz、深度与双目灰度 640×400 @ 30 Hz；彩色对齐深度、XYZ 和 BMI270。 |
+| [左腕 RGB](docs/sensors/left_wrist_rgb/README.md) | 左腕 USB 端口，1280×720 @ 60 Hz MJPEG、按需解码的 RGB 和 V4L2 控制。 |
+| [右腕 RGB](docs/sensors/right_wrist_rgb/README.md) | 右腕独立 USB 端口、图像话题和曝光控制；与左腕可同时采集。 |
+| [N300 PRO](docs/sensors/n300_pro/README.md) | 500 Hz 惯性测量与 ESKF 姿态、磁场、温度、气压、HI91 帧和滤波诊断。 |
+| [Livox MID360](docs/sensors/mid360/README.md) | 约 10 Hz 三维激光点云、逐点时间、反射强度、标签和约 200 Hz 的雷达 IMU。 |
+
+[全部 ROS 2 话题、类型与 QoS](docs/sensors/ROS2_TOPICS.md) · [Python 公共调用与运行环境](docs/sensors/README.md) · [七设备 600 秒实测及素材](docs/validation/2026-12-03.md)
+
 ## 实机界面图册
 
 ### 底盘 OAK-D Pro AF
@@ -50,13 +64,13 @@
 
 ### 七设备总览
 
-这张换装后的总览记录了另一采集时刻。在「全部传感器」中可查看五台相机、N300 PRO 和 MID360 的预览。选择设备卡片即可进入对应的图像、点云或姿态页面。关闭 PC 预览后，S600 上的采集服务继续运行。
+下图采自 12 月 3 日的压力测试，七台设备都有实时预览。在「全部传感器」中可查看五台相机、N300 PRO 和 MID360 的预览。选择设备卡片即可进入对应的图像、点云或姿态页面。关闭 PC 预览后，S600 上的采集服务继续运行。
 
-[![换装后的七设备总览，底盘卡片对应 OAK-D Pro AF](assets/ui/current/overview.webp)](assets/ui/current/overview.webp)
+[![换装后的七设备总览，底盘卡片对应 OAK-D Pro AF](assets/ui/20261203-stress/pc-overview.webp)](assets/ui/20261203-stress/pc-overview.webp)
 
 ### 头部 RealSense
 
-图中是 23:16 七设备总览的头部卡片。当时的头部相机是从原底盘移来的 RealSense，SDK 枚举为 D455，别名为 `head_d457`。该头部相机的 USB 2 档位启用彩色 424×240、深度和左红外 480×270，三路均为 15 fps。右红外通道在此档位关闭。
+下图保留 12 月 2 日 23:16 的头部卡片，可与上方 12 月 3 日的 USB 3 实测总览比较。当时的头部相机是从原底盘移来的 RealSense，SDK 枚举为 D455，别名为 `head_d457`。该头部相机的 USB 2 档位启用彩色 424×240、深度和左红外 480×270，三路均为 15 fps。右红外通道在此档位关闭。
 
 [![23:16 七设备总览中的头部 RealSense D455 卡片](assets/ui/current/head-images.webp)](assets/ui/current/head-images.webp)
 
@@ -71,13 +85,15 @@ sudo apt install git openssh-client python3-numpy python3-pyqt5 python3-opencv p
 git clone https://github.com/SENSIA814/Sensia_Sensor_project_1.git
 cd Sensia_Sensor_project_1
 read -rp 'S600 地址或主机名：' S600_HOST
-ssh "sunrise@$S600_HOST" hostname
+read -rp 'S600 登录账户：' S600_USER
+ssh "$S600_USER@$S600_HOST" hostname
 ```
 
-首次连接时核对主机指纹。上位机使用 OpenSSH 批处理模式，请使用已配置的 SSH 密钥或可复用的 SSH 会话。上面的命令返回主机名后，在同一个 PC 终端启动工作台。
+首次登录时核对主机指纹。工作台使用 OpenSSH 批处理模式。可使用自己的 SSH 密钥，或使用已在 OpenSSH 配置中为该主机启用的连接复用。先验证非交互方式可以读到主机名，再启动工作台。
 
 ```bash
-./启动S600传感器工作台.sh --host "$S600_HOST" --user sunrise
+ssh -o BatchMode=yes "$S600_USER@$S600_HOST" hostname
+./启动S600传感器工作台.sh --host "$S600_HOST" --user "$S600_USER"
 ```
 
 在「全部传感器」中确认已接入的设备在线。底盘卡片应显示 OAK 型号和 MXID，进入「画面总览」可看彩色、原生深度和校正左右目。头部相机按 USB 链路的实际可用流显示。打开 MID360 可旋转点云、按反射强度着色。关闭 PC 窗口后，板端服务继续采集。首次希望启用 H.264/H.265 预览时，在 PC 的仓库目录构建一次解码器，然后重新打开工作台。
@@ -90,7 +106,7 @@ bash d457_camera/native/build_pc_decoder.sh
 要从 PC 留存一次连接检查，可在仓库目录运行以下命令。验证器打开底盘画面页，检查当前档位启用的图像、其余相机的概览与两台传感器，并在输出目录保存截图和 `result.json`。结果反映采样时刻各路数据的新鲜度。
 
 ```bash
-/usr/bin/python3 -m tools.verify_s600_sensor_gui --host "$S600_HOST" --user sunrise \
+/usr/bin/python3 -m tools.verify_s600_sensor_gui --host "$S600_HOST" --user "$S600_USER" \
   --camera chassis_oak_d_pro --seconds 30 --output /tmp/s600-gui-check
 ```
 
@@ -111,7 +127,7 @@ ros2 topic hz /mid360/points
 
 | 设备与典型话题 | 消息或数据 | 本项目采集配置 |
 | --- | --- | --- |
-| 头部 RealSense · `/camera/head_d457/color/image_raw` | `sensor_msgs/msg/Image`，RGB8 | 当前 USB 2 档位为彩色 424×240 @ 15 Hz、深度和第一路红外 480×270 @ 15 Hz |
+| 头部 RealSense · `/camera/head_d457/color/image_raw` | `sensor_msgs/msg/Image`，RGB8 | 12 月 3 日 USB 3 档位为彩色 640×480 @ 60 Hz、深度和左右红外 640×480 @ 30 Hz；12 月 2 日 USB 2 总览卡片显示此前的 15 Hz 档位 |
 | 底盘 OAK-D Pro AF · `/camera/chassis_oak_d_pro/color/image_raw` | `sensor_msgs/msg/Image`，RGB8 | 彩色和对齐深度 640×360，原生深度与双目灰度 640×400。保存目标为 RGB 60 Hz、深度和灰度 30 Hz。截图时 USB `HIGH` 的实际档位为 10/10 Hz。用 `ros2 param get /camera/chassis_oak_d_pro rgb_fps` 查询当前生效的彩色档位 |
 | 胸部 D430 · `/camera/chest_d430/depth/image_rect_raw` | `sensor_msgs/msg/Image`，16UC1，毫米 | 深度和双红外 640×480 @ 30 Hz |
 | 两台腕部 RGB · `/camera/left_wrist_rgb/color/image_raw` | `sensor_msgs/msg/Image` | 相机采集 MJPEG 1280×720 @ 60 Hz，原图按订阅解码 |
@@ -143,10 +159,10 @@ with SensorSuite(cameras=('chassis_oak_d_pro',), camera_streams=(depth_topic,)) 
 
 ## 部署与设备绑定
 
-部署器为 `sunrise` 账户建立统一的板端入口 `~/s600_sensors`，指向现有部署目录 `~/d457_driver`，其中包含 ROS 2 Jazzy 的项目环境。给已适配板卡更新源码时，在 **PC 仓库根目录**运行以下命令。
+部署器为板端部署账户建立统一的板端入口 `~/s600_sensors`，指向现有部署目录 `~/d457_driver`，其中包含 ROS 2 Jazzy 的项目环境。给已适配板卡更新源码时，在 **PC 仓库根目录**运行以下命令。
 
 ```bash
-/usr/bin/python3 -m tools.deploy_s600_sensors --host "$S600_HOST" --user sunrise \
+/usr/bin/python3 -m tools.deploy_s600_sensors --host "$S600_HOST" --user "$S600_USER" \
   --build-preview --build-eskf --build-receiver --build-video
 ```
 
@@ -161,6 +177,8 @@ with SensorSuite(cameras=('chassis_oak_d_pro',), camera_streams=(depth_topic,)) 
 | Livox MID360 | 核对板端雷达网口地址、雷达地址与端口。[雷达驱动](mid360_lidar/README.md) |
 
 ## 预览与性能
+
+12 月 3 日七设备压力测试中，S600 在 600 秒内收到 1,934,334 条消息，整机 CPU 平均 60.7%。板端记录了 MID360 IMU 两次接收停顿及 OAK 彩色源序号缺口，PC 记录一次共享预览积压。七项采集服务均持续运行。[本次结果与逐流数据](docs/validation/2026-12-03.md)
 
 ![五台相机、N300 PRO 和 MID360 接入 S600。板端通过 ROS 2 向算法提供原始数据，PC 通过 SSH 获取远程预览。](assets/readme/dataflow.svg)
 

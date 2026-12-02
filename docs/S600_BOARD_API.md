@@ -4,13 +4,15 @@
 
 [五相机接口与设备管理](board/CAMERAS.md) · [N300 PRO 与 MID360 接口](board/IMU-LIDAR.md) · [PC 工作台图册](../README.md#实机界面图册)
 
+[七份独立设备 README 与 Python 调用](sensors/README.md) · [全部 ROS 2 话题、消息类型与 QoS](sensors/ROS2_TOPICS.md)
+
 ## 按设备查功能
 
-下表使用本机器人按安装位置配置的别名，频率为配置目标。RealSense 按序列号绑定，OAK 按 DepthAI MXID 绑定，两只腕部按 USB 物理端口区分。头部 USB 2 当前配置为彩色 424×240、深度和左红外 480×270，均为 15 Hz。此档位启用 `infra1`，关闭 `infra2`。底盘保存目标为 RGB 60 Hz、深度与双目灰度 30 Hz。USB 3 SuperSpeed 可用该档位，USB 2 High-Speed 时本驱动将图像频率限制在 10 Hz。接收频率可用 `ros2 topic hz` 独立测量。
+下表使用本机器人按安装位置配置的别名，频率为配置目标。RealSense 按序列号绑定，OAK 按 DepthAI MXID 绑定，两只腕部按 USB 物理端口区分。12 月 3 日头部 USB 3 档位启用彩色 640×480 @ 60 Hz、深度及左右红外 640×480 @ 30 Hz。此前 USB 2 档位下彩色 424×240、深度和左红外 480×270，均为 15 Hz。底盘保存目标为 RGB 60 Hz、深度与双目灰度 30 Hz。USB 3 SuperSpeed 可用该档位，USB 2 High-Speed 时本驱动将图像频率限制在 10 Hz。接收频率可用 `ros2 topic hz` 独立测量。
 
 | 设备 | S600 端可以调用的功能 | 数据入口 |
 | --- | --- | --- |
-| 头部 RealSense（SDK D455，序列号尾号 0386） | 当前启用 RGB、深度和左红外，可按已启用的话题读取对齐深度、点云、运动流、内外参与元数据 | `/camera/head_d457/` |
+| 头部 RealSense（SDK D455） | 本次启用 RGB、深度和左右红外，可按已启用的话题读取对齐深度、点云、运动流、内外参与元数据 | `/camera/head_d457/` |
 | 胸部 D430 | 深度、左右红外、几何点云、图像内参、深度到红外外参及帧元数据 | `/camera/chest_d430/` |
 | 底盘 OAK-D Pro AF | RGB、双目校正灰度、原生深度、彩色对齐深度、米制 XYZ 点云、BMI270 运动流、CameraInfo、静态 TF 和运行诊断。[查询底盘数据](board/CAMERAS.md#底盘-oak-d-pro-af) | `/camera/chassis_oak_d_pro/` |
 | 左腕 RGB | 1280×720 @ 60 Hz MJPEG、按需解码的 RGB8、CameraInfo、V4L2 状态与硬件控制 | `/camera/left_wrist_rgb/` |
@@ -129,7 +131,7 @@ ros2 param get /mid360_driver publish_hz
 | --- | --- |
 | 总装 ROS 工作区 | `n300_imu` 和 `mid360_lidar` 都提供 ament 包与 launch 文件。若使用 launch 接管采集，先停对应 systemd 服务并传入现场 YAML。其他算法只需订阅现有发布者。[构建与 launch 命令](../s600_sensors/README.md#配置部署与总装) |
 | N300 原始串口记录与硬件配置 | 在串口可独占的维护时段，`n300_imu.raw_stream` 可输出原始测量 JSONL，`n300_imu.configure` 可写设备的波特率和输出设置。独立分析工具支持记录回放与姿态算法对比。选项及操作位置见 [N300 驱动文档](../n300_imu/README.md)。 |
-| MID360 发现与网络检查 | `python3 -m mid360_lidar.probe --interface eth1` 用于本机部署的专用网口。驱动提供 UDP 发现、设备参数查询、点包与内置 IMU 解码。网口地址和路由修复的执行条件见 [MID360 驱动文档](../mid360_lidar/README.md)。 |
+| MID360 发现与网络检查 | `python3 -m mid360_lidar.probe --interface 雷达网口` 用于本机部署的专用网口。驱动提供 UDP 发现、设备参数查询、点包与内置 IMU 解码。网口地址和路由修复的执行条件见 [MID360 驱动文档](../mid360_lidar/README.md)。 |
 
 ## 记录与回放
 

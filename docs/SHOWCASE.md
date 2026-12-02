@@ -1,4 +1,26 @@
-# S600 多传感器工作台 · 底盘 OAK-D Pro AF
+# S600 七传感器工作台
+
+在 Linux PC 通过 SSH 查看五台相机、独立惯导和三维激光雷达。机器人上的算法可直接通过 Python 或 ROS 2 使用原始数据。下图采自 12 月 3 日七台设备同时工作的十分钟压力测试。
+
+[![十分钟压力测试中的七设备工作台，头部 RealSense 和底盘 OAK 均以 USB 3 接入](../assets/ui/20261203-stress/pc-overview.webp)](../assets/ui/20261203-stress/pc-overview.webp)
+
+[PC 首次启动](../README.md#首次打开工作台) · [板端环境与 Python 入口](sensors/README.md) · [完整 ROS 2 话题表](sensors/ROS2_TOPICS.md) · [本次压测数据与素材](validation/2026-12-03.md)
+
+## 七台设备逐台查
+
+| 设备及独立 README | 可调用的数据与功能 |
+|---|---|
+| [头部 RealSense（SDK D455）](sensors/head_d457/README.md) | USB 3，本次 RGB 640×480 @ 60 Hz，深度和两路红外 640×480 @ 30 Hz；彩色点云、对齐深度及运动流。 |
+| [胸部 D430](sensors/chest_d430/README.md) | 640×480 @ 30 Hz 深度和左右红外；无纹理 XYZ 点云。 |
+| [底盘 OAK-D Pro AF](sensors/chassis_oak_d_pro/README.md) | USB 3，本次彩色 640×360 @ 60 Hz、深度与双目灰度 640×400 @ 30 Hz；彩色对齐深度、XYZ 和 BMI270。 |
+| [左腕 RGB](sensors/left_wrist_rgb/README.md) | 左腕 USB 端口，1280×720 @ 60 Hz MJPEG、按需解码的 RGB 和 V4L2 控制。 |
+| [右腕 RGB](sensors/right_wrist_rgb/README.md) | 右腕独立 USB 端口、图像话题和曝光控制；与左腕可同时采集。 |
+| [N300 PRO](sensors/n300_pro/README.md) | 500 Hz 惯性测量与 ESKF 姿态、磁场、温度、气压、HI91 帧和滤波诊断。 |
+| [Livox MID360](sensors/mid360/README.md) | 约 10 Hz 三维激光点云、逐点时间、反射强度、标签和约 200 Hz 的雷达 IMU。 |
+
+在每份设备 README 中按完整话题名查消息类型和 QoS，可复制 Python 单设备与套件调用示例。ROS 图也提供可下载的节点清单，涵盖发布与订阅、服务、参数名和消息字段。[实机接口图谱 JSON](sensors/ros2-graph.json)
+
+## 底盘 OAK-D Pro AF 的工作台界面
 
 打开 PC 工作台，选择底盘 **Chassis OAK-D Pro AF**，可以同时查看 RGB、原生深度和左右两路校正灰度。截图来自更换相机后通过 SSH 连接 S600 的工作台，现场画面和设备标识已作公开展示处理。
 
@@ -14,22 +36,29 @@
 
 底盘识别算法若要给 RGB 像素取深度，可订阅 `aligned_depth_to_color/image_raw`。其 640 × 360 深度图与彩色图使用相同的像素坐标，`16UC1` 像素值表示毫米，0 表示该像素无有效深度。[对齐深度界面](../assets/ui/current/oak-aligned.webp)
 
-## 同一台 S600 上的七台设备
+## 预览、调试与板端采集
 
-下图是换装后的七设备总览，单独采集于同一晚。五张相机卡片分别对应头部、胸部、底盘和左右腕，另有 N300 PRO 与 MID360。板端采集服务独立运行，关闭 PC 预览后，机器人上的 Python 和 ROS 2 订阅者仍可读取数据。[七台设备的板端调用手册](S600_BOARD_API.md)
+相机页可查看图像、深度与标定、实时话题、参数和日志，页签随设备能力变化。惯导页展示 ESKF 姿态和曲线，雷达页支持旋转点云、俯视、按反射强度或高度着色。诊断页检查数据新鲜度和连接状态。PC 关闭预览后，七个板端采集服务继续向其他订阅者发布。[完整界面图册](../README.md#实机界面图册) · [板端服务与设备绑定](S600_BOARD_API.md)
 
-[![换装后七设备总览，底盘卡片显示 OAK-D Pro AF](../assets/ui/current/overview.webp)](../assets/ui/current/overview.webp)
+### N300 姿态与 MID360 点云
 
-| 设备 | 调试视图 |
-| --- | --- |
-| 头部 RealSense（SDK D455） | 通过 `head_d457` 访问序列号尾号 0386 的相机，当前 USB 2 档位为彩色 424×240、深度及第一路红外 480×270，均配置为 15 Hz。 |
-| 底盘 OAK-D Pro AF | `chassis_oak_d_pro` 卡片显示 DepthAI MXID 和链路速度。在侧栏核对本次连接的 USB 档位和图像帧率。查看 RGB 彩色、双目校正灰度、原生与彩色对齐深度、XYZ 点云及 BMI270 惯性测量。 |
-| 胸部 D430 | 查看深度和双目红外，在点云中检查深度空洞。 |
-| 左右腕部 RGB 相机 | 同时检查两只手腕的画面。相机按 USB 物理端口区分左右。 |
-| N300 PRO | 对照原始角速度、加速度和板端 ESKF 姿态。航向零点由初始化时的朝向决定。 |
-| MID360 | 旋转查看激光点云，检查点云和雷达内置 IMU 的更新频率。 |
+N300 页面按时间显示角速度、加速度和去重力加速度，可同时检查姿态参考与初始化状态。MID360 页面显示三维点云和雷达内置 IMU。本组两张图于 01:37:53 和 01:37:55 在正式 600 秒窗口结束后单独采集。[N300 的 10 个设备话题](sensors/n300_pro/README.md) · [MID360 的字段与逐点时间](sensors/mid360/README.md)
+
+| N300 PRO | MID360 |
+|---|---|
+| [![N300 独立惯导的姿态与曲线](../assets/ui/20261203-stress/pc-n300.webp)](../assets/ui/20261203-stress/pc-n300.webp) | [![Livox MID360 的工作台点云](../assets/ui/20261203-stress/pc-mid360.webp)](../assets/ui/20261203-stress/pc-mid360.webp) |
+
+### 打开工作台并接入板端算法
+
+在已经配置好板端 SSH 登录的 Linux PC 上，进入仓库后运行 `./启动S600传感器工作台.sh`。在 S600 终端中执行 `cd ~/s600_sensors` 和 `source s600_sensors/env.sh`，再运行相应设备 README 中的 Python 或 ROS 2 示例。图像、惯导、雷达原始流由各自服务独立采集；参数、日志、录制和维护入口见[板端调用手册](S600_BOARD_API.md)。
 
 ## 实机负载与连续性
+
+### 2026-12-03 · 七设备 600 秒压力测试
+
+板端 30 路接收 **1,934,334 条消息**，七项采集服务持续运行。整机 CPU 平均 **60.7%**、采样峰值 **69.8%**，内存峰值 **7.73 GiB**，最高温度 **52.0 °C**。严格连续性验收在板端和 PC 均未通过：MID360 内置 IMU 有两次接收停顿、驱动队列丢弃计数增加 320，OAK 彩色序号缺口增加 4。PC 的 N300 与 MID360 共享预览出现一次 0.615 秒积压，随后恢复；五相机预览未重连。[分设备实收率、阈值、逐流 CSV 与完整报告](validation/2026-12-03.md)
+
+[![压测期间的 CPU、内存和温度曲线](../assets/ui/20261203-stress/s600-resources.png)](validation/2026-12-03.md)
 
 **USB 3 实测 · 2026-12-02 23:16**　当天稍早的一次连接协商为 USB SUPER（USB 3）。在这个档位下，彩色目标为 60 fps，深度和双目灰度目标为 30 fps。下表记录 S600 连续订阅 `/camera/chassis_oak_d_pro/` 15 秒的实际接收频率，九路均未触发停顿阈值。上方底盘截图采自随后协商为 USB HIGH 的连接。
 

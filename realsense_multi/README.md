@@ -6,7 +6,7 @@
 
 > 五相机界面现已扩展为统一传感器工作台，加入 N300 PRO 与 MID360。启动原脚本即可进入，详见 [统一 Python / ROS 2 接口说明](../s600_sensors/README.md)。下文相机接口与配置继续有效。
 
-S600 独立采集、PC 暗色远程监看、每台相机单独的 Python 对象与 ROS 2 命名空间。已部署到 `sunrise@192.168.1.135`，板端工程入口为 `~/s600_sensors`。
+S600 独立采集、PC 暗色远程监看、每台相机单独的 Python 对象与 ROS 2 命名空间。板端工程入口为 `~/s600_sensors`。
 
 ## 当前设备与数据
 
@@ -14,15 +14,15 @@ S600 独立采集、PC 暗色远程监看、每台相机单独的 Python 对象�
 
 | 相机别名 | 绑定方式 | 连接与采集档位 |
 |---|---|---|
-| `head_d457` | 原底盘 RealSense，序列号尾号 0386，SDK 报告 D455 | USB 2。RGB 424×240，深度和左红外 480×270，均为 15 Hz。此档位启用 `infra1`，关闭 `infra2` |
+| `head_d457` | 原底盘 RealSense，SDK 报告 D455 | 12 月 3 日 USB 3 档位为 RGB 640×480 @ 60 Hz、深度与双红外 640×480 @ 30 Hz。此前 USB 2 档位为 RGB 424×240，深度和左红外 480×270，均为 15 Hz。此档位启用 `infra1`，关闭 `infra2` |
 | `chest_d430` | RealSense D430 序列号 | USB 3。深度与双红外 640×480，30 Hz |
 | `chassis_oak_d_pro` | OAK-D Pro AF 的 DepthAI MXID | USB 3 SuperSpeed 档位下 RGB 640×360、60 Hz，原生深度和双目校正灰度 640×400、30 Hz，对齐深度 640×360、30 Hz。USB 2 High-Speed 时以上图像最高 10 Hz |
 | `left_wrist_rgb` | 左腕 USB 物理端口 | USB 2。MJPEG 1280×720，60 Hz |
 | `right_wrist_rgb` | 右腕 USB 物理端口 | USB 2。MJPEG 1280×720，60 Hz |
 
-腕部相机均枚举为 DECXIN（`0c45:64ab`），不提供唯一序列号。左右关系通过遮挡左腕镜头实测确认。它们使用 `/dev/v4l/by-path/…-video-index0` 绑定端口，不使用会随插拔变化的 `/dev/videoN`，也不使用重复的 `/dev/v4l/by-id` 链接。
+腕部相机均枚举为 DECXIN，不提供唯一序列号。左右关系通过遮挡左腕镜头实测确认。它们使用 `/dev/v4l/by-path/…-video-index0` 绑定端口，不使用会随插拔变化的 `/dev/videoN`，也不使用重复的 `/dev/v4l/by-id` 链接。
 
-2026-11-30 的历史测试中，原底盘 RealSense 曾通过 USB 3.2 输出 RGB 640×480 @ 60 Hz、深度和双红外 @ 30 Hz。移到头部后按上表的 USB 2 档位运行。RealSense 重启时会根据协商速率选择档位，PC 设备信息页可以查看启动目标和实际启用的流。
+2026-11-30 的历史测试中，原底盘 RealSense 曾通过 USB 3.2 输出 RGB 640×480 @ 60 Hz、深度和双红外 @ 30 Hz。移到头部后的 USB 2 及 USB 3 档位均见上表。RealSense 重启时会根据协商速率选择档位，PC 设备信息页可以查看启动目标和实际启用的流。
 
 D430 的实际 SDK 清单没有 RGB 或 IMU；这也与 [Intel D430 规格](https://www.intel.com/content/www/us/en/products/sku/98320/intel-realsense-depth-module-d430/specifications.html)一致。
 
@@ -45,12 +45,7 @@ D430 的实际 SDK 清单没有 RGB 或 IMU；这也与 [Intel D430 规格](http
 
 PC 默认每路预览 8 FPS，点云预览最多 18,000 点；板端 ROS / Python 获取原始采集消息。预览会丢弃积压画面以减少延迟，并非无损录像。
 
-SSH 认证由 OpenSSH 管理。如果会话过期，在 PC 终端运行并输入密码：
-
-```bash
-ssh -M -S /tmp/d457_s600_control -o ControlPersist=4h \
-  -o StrictHostKeyChecking=yes -fN sunrise@192.168.1.135
-```
+工作台通过 OpenSSH 登录板端。请用自己的主机名和账户在 PC 上核对非交互登录，具体命令和连接复用条件见[PC 首次启动](../README.md#首次打开工作台)。
 
 ## S600 Python 调用
 
@@ -189,7 +184,7 @@ python3 -m uvc_camera.recover --camera right_wrist_rgb --dry-run
 python3 -m uvc_camera.recover --camera right_wrist_rgb
 ```
 
-两台腕部相机最初共用 PCI `07:00.0` 的 USB 2 总线，双路 MJPEG 启动报 `Not enough bandwidth for altsetting 3`，两路降为 640×480 仍不能共存。现已将左腕绑定到 PCI `05:00.0` / USB 端口 `2`，右腕绑定到 PCI `07:00.0` / USB 端口 `1`，分开控制器后双路成功采集。再次换口后必须显式更新对应别名的端口绑定；程序不会按设备枚举顺序猜测左右关系。
+两台腕部相机最初共用一个 USB 2 控制器，双路 MJPEG 启动曾报告 `Not enough bandwidth for altsetting 3`。将两腕分别接到独立控制器、按各自物理端口登记后，可同时运行 1280×720 @ 60 Hz。
 
 ```bash
 python3 -m uvc_camera.rebind --camera left_wrist_rgb \

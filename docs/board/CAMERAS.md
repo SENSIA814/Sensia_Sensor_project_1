@@ -1,6 +1,6 @@
 # 五相机板端接口
 
-头部与胸部 RealSense、底盘 OAK-D Pro AF 和两台腕部 UVC 相机各由一个 systemd 服务管理。头部为序列号尾号 0386 的原底盘模组，SDK 枚举名为 D455。头部使用 `head_d457`，底盘使用 `chassis_oak_d_pro`。每台相机的 ROS 节点名和话题前缀均为 `/camera/<别名>`。在已部署的 S600 终端运行以下命令，可读取当前注册表、服务启动配置和本次 USB 连接信息。
+头部与胸部 RealSense、底盘 OAK-D Pro AF 和两台腕部 UVC 相机各由一个 systemd 服务管理。头部为移到头部的原底盘模组，SDK 枚举名为 D455。头部使用 `head_d457`，底盘使用 `chassis_oak_d_pro`。每台相机的 ROS 节点名和话题前缀均为 `/camera/<别名>`。在已部署的 S600 终端运行以下命令，可读取当前注册表、服务启动配置和本次 USB 连接信息。
 
 ```bash
 cd ~/s600_sensors
@@ -11,7 +11,7 @@ ros2 node info /camera/head_d457
 
 | 别名 | 本车当前图像档位 | 其他输出 |
 | --- | --- | --- |
-| `head_d457` | 当前 USB 2 生效档位为彩色 424×240 @ 15 Hz、深度和左红外 480×270 @ 15 Hz，`enable_infra1=true`、`enable_infra2=false` | 对齐深度、点云及原始和合并运动流以已启用的话题为准 |
+| `head_d457` | 12 月 3 日 USB 3 为彩色 640×480 @ 60 Hz、深度和双红外 640×480 @ 30 Hz；此前 USB 2 档位为彩色 424×240 @ 15 Hz、深度和左红外 480×270 @ 15 Hz，`enable_infra1=true`、`enable_infra2=false` | 对齐深度、点云及原始和合并运动流以已启用的话题为准 |
 | `chassis_oak_d_pro` | OAK 彩色和对齐深度 640×360，原生深度与两路灰度 640×400。保存目标为 RGB 60 Hz、深度和双目灰度 30 Hz。USB 2 High-Speed 档位下图像最高 10 Hz | 无纹理 XYZ、BMI270 陀螺仪与加速度、合并 IMU、设备诊断 |
 | `chest_d430` | 深度和双红外 640×480 @ 30 Hz | 无 RGB 纹理的点云 |
 | `left_wrist_rgb`、`right_wrist_rgb` | MJPEG 1280×720 @ 60 Hz | 按订阅输出 RGB8 或 JPEG，另有 V4L2 状态 |
@@ -211,6 +211,6 @@ python3 -m uvc_camera.register --alias left_wrist_rgb --device "$WRIST_PORT" \
   --display-name 'Left Wrist RGB' --order 40
 ```
 
-有硬件的维护时段可使用 [五相机集成说明](../../realsense_multi/README.md) 中的并发接收与隔离验证。PC 接收端的 `python3 -m realsense_multi.verify --duration 30 --host "$S600_HOST" --user sunrise` 会同时订阅五台相机并写出验收结果。涉及停止服务、改参数或 USB 复位的专项验证需与正在使用设备的进程协调。
+有硬件的维护时段可使用 [五相机集成说明](../../realsense_multi/README.md) 中的并发接收与隔离验证。PC 接收端的 `python3 -m realsense_multi.verify --duration 30 --host "$S600_HOST" --user "$S600_USER"` 会同时订阅五台相机并写出验收结果。涉及停止服务、改参数或 USB 复位的专项验证需与正在使用设备的进程协调。
 
 [返回板端 API 手册](../S600_BOARD_API.md) · [工程 README](../../README.md) · [OAK 专用 Python 客户端](../../oak_camera/client.py) · [通用相机客户端](../../realsense_multi/client.py) · [UVC 参数校验源码](../../uvc_camera/device.py)
